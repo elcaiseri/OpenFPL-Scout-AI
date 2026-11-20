@@ -148,4 +148,4 @@ models:
     year: 2026-2027
     weight: 0.037356
 
-version: "6.5.0"
+version: "7.0.0"
