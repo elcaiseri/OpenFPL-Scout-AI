@@ -622,9 +622,9 @@ class FPLScout:
     def effective_weights(self) -> Dict[str, float]:
         """Each enabled model's weight, after runtime overrides."""
         return {
-            artifact.name: float(self.weight_overrides.get(artifact.name, artifact.weight))
-            for artifact in self.model_artifacts
-            if artifact.name not in self.disabled_models
+            model["name"]: model["effective_weight"]
+            for model in self.model_state()
+            if model["enabled"]
         }
 
     def _run_models(
@@ -632,13 +632,19 @@ class FPLScout:
         features: pd.DataFrame,
         weights: Optional[Mapping[str, float]] = None,
         disabled: Optional[Set[str]] = None,
+        *,
+        settings: Optional[RunSettings] = None,
     ) -> ModelRun:
         """Run every enabled model; failures are recorded, not raised.
 
         ``weights`` and ``disabled`` default to the runtime overrides, so the
         live service and the dashboard's sandbox share one code path.
         """
-        disabled = set(self.disabled_models if disabled is None else disabled)
+        settings = settings or self.run_settings()
+        disabled_models = settings.disabled if disabled is None else disabled
+        effective = self._run_weights(settings)
+        if weights:
+            effective.update(weights)
         predictions: List[np.ndarray] = []
         used_weights: List[float] = []
         successful_models: List[str] = []
@@ -646,14 +652,10 @@ class FPLScout:
         skipped: List[str] = []
 
         for artifact in self.model_artifacts:
-            if artifact.name in disabled:
+            if artifact.name in disabled_models:
                 skipped.append(artifact.name)
                 continue
-            if weights is not None and artifact.name in weights:
-                weight = float(weights[artifact.name])
-            else:
-                baseline = artifact.weight if self.ensemble_weighting == "model" else 1.0
-                weight = float(self.weight_overrides.get(artifact.name, baseline))
+            weight = float(effective[artifact.name])
             if not np.isfinite(weight) or weight <= 0:
                 skipped.append(artifact.name)
                 continue
@@ -831,12 +833,7 @@ class FPLScout:
         # Before ``expected_points`` (also an input: FPL's own xP average) is
         # replaced by the projection below.
         input_players = players.copy()
-        settings = settings or self.run_settings()
-        run = self._run_models(
-            model_input,
-            weights=self._run_weights(settings),
-            disabled=set(settings.disabled),
-        )
+        run = self._run_models(model_input, settings=settings)
         ensemble, diagnostics = self._ensemble_from_run(run)
         diagnostics["strategy"] = "model-ensemble"
         availability_values = players["availability_factor"].to_numpy()
@@ -1342,10 +1339,12 @@ class FPLScout:
 
     def _run_weights(self, settings: RunSettings) -> Dict[str, float]:
         """Every model's weight under a settings snapshot."""
-        return {
-            artifact.name: float(settings.weights.get(artifact.name, artifact.weight))
+        weights = {
+            artifact.name: artifact.weight if self.ensemble_weighting == "model" else 1.0
             for artifact in self.model_artifacts
         }
+        weights.update(settings.weights)
+        return weights
 
     def _generation(self, gameweek: int) -> Tuple[int, int]:
         return (self._forecast_generation, self._gameweek_generations.get(gameweek, 0))
@@ -1382,6 +1381,8 @@ class FPLScout:
                 event.update(
                     status="ok",
                     strategy=inference.get("strategy"),
+                    ensemble_method=inference.get("ensemble_method"),
+                    ensemble_weighting=inference.get("ensemble_weighting"),
                     successful_models=inference.get("successful_models", []),
                     failed_models=inference.get("failed_models", {}),
                     disabled_models=inference.get("disabled_models", []),
@@ -1409,6 +1410,8 @@ class FPLScout:
                         "gameweek",
                         "duration_ms",
                         "strategy",
+                        "ensemble_method",
+                        "ensemble_weighting",
                         "successful_models",
                         "failed_models",
                         "disabled_models",
@@ -1507,15 +1510,15 @@ class FPLScout:
 
     def model_state(self) -> List[Dict[str, Any]]:
         """Each model's configured and effective weight and enabled flag."""
+        settings = self.run_settings()
+        weights = self._run_weights(settings)
         return [
             {
                 "name": artifact.name,
                 "configured_weight": artifact.weight,
-                "weight_override": self.weight_overrides.get(artifact.name),
-                "effective_weight": float(
-                    self.weight_overrides.get(artifact.name, artifact.weight)
-                ),
-                "enabled": artifact.name not in self.disabled_models,
+                "weight_override": settings.weights.get(artifact.name),
+                "effective_weight": weights[artifact.name],
+                "enabled": artifact.name not in settings.disabled,
             }
             for artifact in self.model_artifacts
         ]
@@ -1653,6 +1656,7 @@ class FPLScout:
         weights: Optional[Mapping[str, float]] = None,
         disabled: Optional[Set[str]] = None,
         availability_overrides: Optional[Mapping[int, float]] = None,
+        settings: Optional[RunSettings] = None,
     ) -> pd.DataFrame:
         """Sandbox predictions from stored inputs; touches no cache or archive."""
         players = inputs.players.copy()
@@ -1662,7 +1666,9 @@ class FPLScout:
                 players.loc[ids == int(player_id), "availability_factor"] = float(
                     min(1.0, max(0.0, value))
                 )
-        run = self._run_models(inputs.model_input, weights=weights, disabled=disabled)
+        run = self._run_models(
+            inputs.model_input, weights=weights, disabled=disabled, settings=settings
+        )
         ensemble, diagnostics = self._ensemble_from_run(run, minimum=1)
         diagnostics["strategy"] = "model-ensemble"
         availability_values = players["availability_factor"].to_numpy(dtype=float)

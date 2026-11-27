@@ -245,6 +245,33 @@ class AdminApiTests(unittest.TestCase):
         self.assertIs(self.scout._live_forecasts[3], cached)
         self.assertEqual(self.scout.weight_overrides, {})
 
+    def test_dashboard_reports_the_weights_used_by_each_run(self):
+        self.scout.ensemble_weighting = "model"
+        self.scout.set_model_override("goals", weight=0.283799)
+        self.scout.set_model_override("bold", enabled=False)
+        live = self.get("/api/admin/predictions?gameweek=3")
+        health = self.get("/api/admin/models?gameweek=3")
+        top = live["players"][0]
+        explanation = self.get(f"/api/admin/players/{top['id']}/explain?gameweek=3")
+        status, _, sandbox = request("POST", "/api/admin/simulate", body={"gameweek": 3})
+        self.assertEqual(status, 200, sandbox)
+        for forecast in (live, explanation, health["last_inference"], sandbox):
+            self.assertEqual(forecast["ensemble_method"], "mean")
+            self.assertEqual(forecast["ensemble_weighting"], "model")
+            self.assertEqual(forecast["weights"], {"goals": 0.283799, "steady": 1.0})
+        self.assertEqual(health["ensemble"]["effective_weights"], live["weights"])
+        self.assertEqual(explanation["models"]["goals"]["weight"], 0.283799)
+        expected = (0.283799 * top["models"]["goals"] + top["models"]["steady"]) / 1.283799
+        self.assertAlmostEqual(expected, top["expected_points"], delta=0.002)
+        self.assertTrue(all(row["delta"] == 0 for row in sandbox["movers"]))
+
+        status, _, custom = request(
+            "POST", "/api/admin/simulate", body={"gameweek": 3, "weights": {"bold": 0.01}}
+        )
+        self.assertEqual(status, 200, custom)
+        self.assertEqual(custom["weights"], {**live["weights"], "bold": 0.01})
+        self.assertEqual(self.scout.disabled_models, {"bold"})
+
     def test_live_controls_change_the_service_and_are_audited(self):
         self.get("/api/admin/predictions?gameweek=3")
         status, _, data = request("POST", "/api/admin/models/bold", body={"weight": 2.5})

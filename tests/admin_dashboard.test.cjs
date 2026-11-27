@@ -141,6 +141,16 @@ test('axis ticks always cover the data', () => {
     }
 });
 
+test('ensemble labels describe recorded weighting and tolerate older forecasts', () => {
+    const { utils } = loadAdmin(async () => response({}));
+    assert.equal(utils.ensembleLabel({ strategy: 'model-ensemble' }), '');
+    assert.equal(utils.ensembleLabel({ strategy: 'ownership-cold-start' }), '');
+    assert.equal(utils.ensembleLabel({ ensemble_method: 'mean', ensemble_weighting: 'model' }), 'mean · model weights');
+    const median = { ensemble_method: 'median', ensemble_weighting: 'equal' };
+    assert.equal(utils.ensembleLabel(median), 'median · equal weights');
+    assert.equal(utils.ensembleLabel({ ...median, weights: { a: 0.01, b: 1 } }), 'median · custom weights');
+});
+
 test('service health only degrades on server errors, not rejected requests', () => {
     const { app } = loadAdmin(async () => response({}));
     const base = {

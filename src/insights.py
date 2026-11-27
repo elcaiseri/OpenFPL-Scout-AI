@@ -898,7 +898,7 @@ def explain_player(
         models[name] = {
             "match_points": round(raw, 3),
             "expected_points": round(raw * availability, 3),
-            "weight": round(float(run.weights[index]), 4),
+            "weight": run.weights[index],
         }
 
     sensitivity = []
@@ -951,6 +951,8 @@ def explain_player(
         groups=group_rows,
         waterfall=waterfall,
         models=models,
+        ensemble_method=diagnostics["ensemble_method"],
+        ensemble_weighting=diagnostics["ensemble_weighting"],
         model_spread=round(spread, 3),
         weights=diagnostics.get("weights", {}),
         fixture_sensitivity=sensitivity,
@@ -1300,12 +1302,16 @@ def gameweek_accuracy(
     frame["minutes"] = frame["id"].map(lambda pid: (actuals.get(pid) or {}).get("minutes", 0.0))
     frame["_position"] = frame["element_type"].map(position_code)
     scored = frame.loc[frame["minutes"].gt(0)] if played_only else frame
+    inference = forecast.attrs.get("inference") or {}
 
     result: Dict[str, Any] = {
         "gameweek": int(forecast.attrs.get("gameweek") or 0),
         "captured_at": forecast.attrs.get("forecast_captured_at"),
         "freeze_method": forecast.attrs.get("freeze_method"),
-        "strategy": (forecast.attrs.get("inference") or {}).get("strategy"),
+        "strategy": inference.get("strategy"),
+        "ensemble_method": inference.get("ensemble_method"),
+        "ensemble_weighting": inference.get("ensemble_weighting"),
+        "weights": inference.get("weights", {}),
         **_metrics(scored["predicted"], scored["actual"]),
     }
     top_predicted = set(frame.nlargest(top_n, "predicted")["id"])
@@ -1321,7 +1327,7 @@ def gameweek_accuracy(
         if position in POSITION_SHORT
     }
 
-    model_points = model_points_by_id(forecast.attrs.get("inference", {}))
+    model_points = model_points_by_id(inference)
     if model_points:
         names = sorted({name for values in model_points.values() for name in values})
         per_model = {}

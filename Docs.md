@@ -265,10 +265,13 @@ in memory for gameweeks this instance predicted, otherwise rebuilt from the
 archived pre-gameweek history (or current official history) with current
 availability, and then marked `approximate`.
 
-Each forecast's `inference` metadata now also records `model_predictions`
-(every model's projection per player, on the served scale) and
-`feature_coverage` (which inputs had data). Both are archived with the
-forecast, so each model's accuracy can be checked once its gameweek is played.
+Model forecasts record `ensemble_method`, `ensemble_weighting` and the
+effective `weights` of successful models under `inference`. An explicit
+dashboard weight overrides that model's configured or equal-weight default.
+Explanations and simulations use the same aggregation as live inference.
+Frozen forecasts show the settings recorded at capture when available.
+The archive also stores `model_predictions` (each model's points per player)
+and `feature_coverage` (which inputs had data).
 Runtime model overrides are recorded in the archived model versions, so a
 forecast made with them is never restored after a restart.
 

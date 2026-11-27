@@ -181,6 +181,8 @@ def _forecast_meta(predictions: pd.DataFrame) -> Dict[str, Any]:
         "freeze_method": attrs.get("freeze_method"),
         "refresh_due": bool(attrs.get("refresh_due", False)),
         "strategy": inference.get("strategy", "model-ensemble"),
+        "ensemble_method": inference.get("ensemble_method"),
+        "ensemble_weighting": inference.get("ensemble_weighting"),
         "source": attrs.get("source", "official-fpl"),
         "successful_models": inference.get("successful_models", []),
         "failed_models": inference.get("failed_models", {}),
@@ -414,6 +416,8 @@ def _models(gameweek: Optional[int]) -> Dict[str, Any]:
             "gameweek": resolved,
             "models": cards,
             "ensemble": {
+                "ensemble_method": scout.ensemble_method,
+                "ensemble_weighting": scout.ensemble_weighting,
                 "minimum_successful_models": scout.minimum_successful_models,
                 "history_window": scout.history_window,
                 "clip_min": scout.clip_min,
@@ -422,7 +426,10 @@ def _models(gameweek: Optional[int]) -> Dict[str, Any]:
                 "max_players_per_team": scout.max_players_per_team,
                 "prediction_cache_ttl_seconds": scout.prediction_cache_ttl,
                 "prediction_stale_seconds": scout.prediction_stale_ttl,
-                "effective_weights": scout.effective_weights(),
+                "effective_weights": {
+                    name: state["effective_weight"]
+                    for name, state in states.items() if state["enabled"]
+                },
             },
             "feature_contract": MODEL_FEATURES,
             "feature_coverage": meta.get("feature_coverage") or last.get("feature_coverage"),
@@ -890,9 +897,12 @@ def _simulate(request: SimulationRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=422, detail=f"Unknown models: {unknown}")
     if any(not np.isfinite(value) or value < 0 for value in request.weights.values()):
         raise HTTPException(status_code=422, detail="Weights must be zero or positive")
-    disabled = set(request.disabled) | {
-        name for name, value in request.weights.items() if value == 0
-    }
+    # Unspecified models keep their live state. A positive sandbox weight
+    # can bring a disabled model back for this simulation.
+    settings = scout.run_settings()
+    disabled = set(settings.disabled).difference(request.weights)
+    disabled.update(request.disabled)
+    disabled.update(name for name, value in request.weights.items() if value == 0)
     if disabled >= names:
         raise HTTPException(status_code=422, detail="At least one model must stay on")
     resolved = _resolve_gameweek(scout, request.gameweek)
@@ -900,9 +910,10 @@ def _simulate(request: SimulationRequest) -> Dict[str, Any]:
     weights = {name: value for name, value in request.weights.items() if value > 0}
     sandbox = scout.predict_from_inputs(
         inputs,
-        weights=weights or None,
+        weights=weights,
         disabled=disabled,
         availability_overrides=request.availability_overrides,
+        settings=settings,
     )
     team, trace = insights.select_with_trace(
         sandbox,
@@ -939,13 +950,16 @@ def _simulate(request: SimulationRequest) -> Dict[str, Any]:
         for key, value in trace["decisions"].items()
         if value.get("status") == "lock-rejected"
     }
+    inference = sandbox.attrs["inference"]
     return _json(
         {
             "gameweek": resolved,
             "sandbox": True,
             "inputs": _inputs_meta(inputs),
-            "weights": sandbox.attrs["inference"].get("weights", {}),
-            "successful_models": sandbox.attrs["inference"].get("successful_models", []),
+            "ensemble_method": inference["ensemble_method"],
+            "ensemble_weighting": inference["ensemble_weighting"],
+            "weights": inference["weights"],
+            "successful_models": inference["successful_models"],
             "squad": records,
             "lineup": insights.lineup_summary(records),
             "captaincy": insights.captaincy_reasoning(team),

@@ -19,11 +19,10 @@ responsive web dashboard and FastAPI service.
 - Official FPL is the source of truth for players, clubs, availability,
   Gameweeks, fixtures, history, live scores, managers, leagues, and rankings.
 - A four-model ensemble produces player projections from leakage-safe recent
-  form, minutes, ownership, and fixture context. Scout defaults to
-  `ensemble_method: mean` and `ensemble_weighting: equal` under `inference`
-  in `config/config.yaml`, so each successful model contributes equally.
-  Set `ensemble_weighting: model` to use the four calibrated weights already
-  configured under `models`.
+  form, minutes, ownership, and fixture context. The shipped
+  `config/config.yaml` sets `ensemble_method: mean` and
+  `ensemble_weighting: model` to use the calibrated weights under `models`.
+  Omitting both settings gives an equal-weight mean.
   Other methods are `median` and `mean_minus_std_over_n` (mean minus
   population standard deviation divided by the number of successful models).
   Model weighting uses each successful model's configured weight (default 1)
@@ -207,7 +206,7 @@ with 404.
 | Predictions | Every player's projection with each model's view, the model spread and the 5-match inputs (minutes, xG, xA, xGI, shots, defensive contribution, FPL xP…), filters, charts and CSV export |
 | AI squad | The pitch, the reason behind every pick, captaincy margins, position cut-offs, near misses and players kept out by the club limit, compared with the official dream team |
 | My team | A public FPL team as it really is. **Squad:** edit a working squad on the pitch with the changes FPL can't see yet (transfers already made, substitutions, bench order, captain and vice, chip, free transfers, bank, what you paid), then see its rating beside the published one, expected points with autosubs, lineup and bench advice, captaincy options, news and price alerts since your last visit, and your own locks, bans, availability and xP. **Plan:** an optimizer (the best transfers for your free transfers over 1–5 gameweeks with hits, a Wildcard squad for the next 5 gameweeks, or a Free Hit squad for this one, each move explained), a chip planner and a fixture ticker. **Review:** a played gameweek's captain, bench, lineup and transfers against hindsight, plus season history and picks. **Leagues:** standings and cups |
-| Model health | Per-model status, weights and feature contract, model agreement, feature coverage, FPL Data enrichment, and archived forecasts checked against actual points beside the offline training metrics |
+| Model health | Ensemble method and weighting, per-model status and effective weights, feature coverage, model agreement, FPL Data enrichment, and archived forecasts checked against actual points beside the offline training metrics |
 | What-if | A sandbox: re-select the squad with your own model weights, locked or excluded players, club limit and availability, without touching the public site |
 | FPL data | Fixture difficulty, results and fixture stats, live gameweek, players, club strength, dream teams, set pieces, winners and rankings |
 | App health | Per-route request counts and latencies, the official FPL upstream and its cache, logs, the archive and the effective configuration |

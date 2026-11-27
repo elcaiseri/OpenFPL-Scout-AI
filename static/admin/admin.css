@@ -396,6 +396,8 @@ pre.code { white-space: pre-wrap; word-break: break-all; }
 .fdr-4 { background: #c94b4b; }
 .fdr-5 { background: #8f2525; }
 .slider-row { display: grid; grid-template-columns: minmax(0, 150px) 1fr 48px; gap: 8px; align-items: center; }
+.weight-row { grid-template-columns: minmax(0, 1fr) minmax(40px, 1fr) 108px; }
+.weight-row input { width: 100%; }
 .model-key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 
 @media (prefers-reduced-motion: reduce) {
