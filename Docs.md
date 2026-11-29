@@ -200,7 +200,7 @@ page and every route with 404.
 |---|---|---|
 | GET | `/api/admin/overview` | Service, process, gameweek, model, cache, archive, request and upstream summary |
 | GET | `/api/admin/models` | Per-model status and feature contract, agreement, feature coverage and enrichment |
-| GET | `/api/admin/predictions` | Every player's projection, each model's projection, the 5-match inputs and the selection decision |
+| GET | `/api/admin/predictions` | Every player's projection, each model's projection, the recent-match inputs (`history_window`) and the selection decision |
 | GET | `/api/admin/players/{player_id}/explain` | Input effects against a typical player in his position, fixture sensitivity and the selection reasoning |
 | GET | `/api/admin/squad` | The AI squad with the reason for every pick, cut-offs, near misses and the best XI |
 | GET | `/api/admin/accuracy` | Archived forecasts of played gameweeks against official points (`played_only`); forecasts captured after the deadline are listed as `retrospective`, not scored |

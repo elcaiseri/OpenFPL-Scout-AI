@@ -172,6 +172,8 @@ class AdminApiTests(unittest.TestCase):
         data = self.get("/api/admin/overview")
         self.assertEqual(data["models"]["loaded"], 3)
         self.assertEqual(data["gameweeks"]["open_gameweek"], 3)
+        # The test config leaves history_window unset, so Scout's default applies.
+        self.assertEqual(data["models"]["history_window"], 5)
         self.assertIn("uptime_seconds", data["process"])
         self.assertIn("total_requests", data["requests"])
 
@@ -180,6 +182,7 @@ class AdminApiTests(unittest.TestCase):
         self.assertEqual(predictions["gameweek"], 3)
         self.assertFalse(predictions["frozen"])
         self.assertEqual(predictions["models"], ["goals", "steady", "bold"])
+        self.assertEqual(predictions["history_window"], 5)
         players = predictions["players"]
         self.assertEqual(sum(row["in_squad"] for row in players), 15)
         top = players[0]

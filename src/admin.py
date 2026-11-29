@@ -307,6 +307,7 @@ def _overview() -> Dict[str, Any]:
                 "loaded": len(scout.model_artifacts),
                 "enabled": sum(1 for state in states if state["enabled"]),
                 "minimum_successful": scout.minimum_successful_models,
+                "history_window": scout.history_window,
                 "overrides_active": bool(scout.weight_overrides or scout.disabled_models),
                 "state": states,
             },
@@ -477,6 +478,7 @@ def _predictions_table(gameweek: Optional[int]) -> Dict[str, Any]:
             "models": [artifact.name for artifact in scout.model_artifacts],
             "table_features": insights.TABLE_FEATURES,
             "feature_labels": insights.FEATURE_LABELS,
+            "history_window": scout.history_window,
             "count": len(rows),
             "players": rows,
         }

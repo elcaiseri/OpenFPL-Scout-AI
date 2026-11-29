@@ -100,7 +100,8 @@ FEATURE_GROUP = {
     feature: group for group, features in FEATURE_GROUPS.items() for feature in features
 }
 
-# The 5-match averages shown as table columns (the rest are in the drawer).
+# The recent-match averages (inference.history_window) shown as table columns;
+# the rest are in the drawer.
 TABLE_FEATURES = [
     "minutes",
     "expected_goals",

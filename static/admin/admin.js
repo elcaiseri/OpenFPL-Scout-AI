@@ -123,6 +123,10 @@ const utils = {
     isNumber(value) {
         return typeof value === "number" && Number.isFinite(value);
     },
+    // Model inputs average each player's last `inference.history_window` matches.
+    averageLabel(window) {
+        return Number.isInteger(window) && window > 0 ? `${window}-match average` : "Recent-match average";
+    },
     fmt(value, digits = 1) {
         const number = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
         if (!utils.isNumber(number)) return "–";
@@ -1540,7 +1544,7 @@ const drawer = {
 
         const summary = ui.card("Why this projection", `GW${state.gameweek} · re-run of the live ensemble on the model's inputs`);
         const contributions = ui.card("What moves his projection", "Each input set to a typical player's value in his position, one at a time");
-        const inputs = ui.card("Inputs vs a typical player", "5-match averages the models saw");
+        const inputs = ui.card("Inputs vs a typical player", `${utils.averageLabel(state.overview?.models?.history_window)}s the models saw`);
         const models = ui.card("Model view", "Each model's projection and the fixture sensitivity");
         const history = ui.card("Season so far", "/api/fpl/players/{id}/history");
         const official = ui.card("Official status", "/api/fpl/players/{id} · set-piece notes");
@@ -1918,7 +1922,7 @@ views.predictions = {
         if (groups.inputs) {
             (payload.table_features || []).forEach((feature) => columns.push({
                 key: `f:${feature}`, label: labels[feature] || feature, num: true, digits: 2,
-                title: `5-match average of ${labels[feature] || feature}`,
+                title: `${utils.averageLabel(payload.history_window)} of ${labels[feature] || feature}`,
                 value: (row) => (row.features || {})[feature] ?? null,
             }));
         }

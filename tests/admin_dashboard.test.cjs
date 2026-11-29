@@ -124,6 +124,8 @@ test('formatting helpers are safe with missing values', () => {
     assert.equal(utils.fmtBytes(1536), '1.5 KB');
     assert.equal(utils.fmtDuration(3725), '1h 2m');
     assert.equal(utils.fmtCompact(12500), '12.5K');
+    assert.equal(utils.averageLabel(3), '3-match average');
+    assert.equal(utils.averageLabel(undefined), 'Recent-match average');
     assert.equal(utils.escapeHtml('<img src=x onerror="a">'), '&lt;img src=x onerror=&quot;a&quot;&gt;');
     assert.equal(utils.qs({ a: 1, b: null, c: '', d: 'x y' }), '?a=1&d=x%20y');
     assert.equal(utils.csv([{ a: 'x,y', b: 'say "hi"' }], ['a', 'b']), 'a,b\n"x,y","say ""hi"""');

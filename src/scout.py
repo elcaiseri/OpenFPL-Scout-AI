@@ -174,8 +174,8 @@ class _LiveForecast:
 class ModelInputs:
     """The exact rows a gameweek's models saw, kept for explanations.
 
-    ``players`` has one row per player: identity, the 5-match feature
-    averages, fixture context (``_fixtures``) and availability.
+    ``players`` has one row per player: identity, the feature averages over
+    the last ``history_window`` matches, fixture context (``_fixtures``) and availability.
     ``fixture_rows`` has one row per fixture played and ``model_input`` is
     those rows in the model's feature order. ``approximate`` is set when the
     rows were rebuilt later, with current rather than historical
