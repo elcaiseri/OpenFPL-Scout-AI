@@ -383,6 +383,24 @@ class ColdStartTests(CacheTestCase):
 
         self.assertNotEqual(records(predictions), records(archived))
 
+    def test_a_forecast_from_a_different_ensemble_method_is_recomputed(self):
+        archived = self.web(scout=self.new_instance(ensemble_method="median"))
+        self.restart()
+
+        predictions = self.web()
+
+        self.assertFalse(predictions.attrs["refresh_due"])
+        self.assertNotEqual(records(predictions), records(archived))
+
+    def test_a_forecast_from_a_different_weighting_mode_is_recomputed(self):
+        archived = self.web(scout=self.new_instance(ensemble_weighting="model"))
+        self.restart()
+
+        predictions = self.web()
+
+        self.assertFalse(predictions.attrs["refresh_due"])
+        self.assertNotEqual(records(predictions), records(archived))
+
     def test_an_old_archived_forecast_is_not_restored(self):
         archived = self.web()
         self.restart(after=timedelta(hours=2))

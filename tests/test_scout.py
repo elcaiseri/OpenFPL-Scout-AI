@@ -8,6 +8,7 @@ import pandas as pd
 
 from src.features import MODEL_FEATURES
 from src.scout import FPLScout, InferenceError, _mounted_data_path
+from src.utils import load_config
 
 
 class ConstantModel:
@@ -178,6 +179,8 @@ def scout_config(minimum=3):
         "team_name_mapping": {},
         "gw_team_name_mapping": {},
         "inference": {
+            "ensemble_method": "mean_minus_std_over_n",
+            "ensemble_weighting": "model",
             "history_window": 5,
             "minimum_successful_models": minimum,
             "clip_min": 0.0,
@@ -223,6 +226,26 @@ class ScoutInferenceTests(unittest.TestCase):
 
         self.assertEqual(result, Path("/data/external/source.csv"))
 
+    def test_shipped_and_omitted_ensemble_settings(self):
+        shipped = load_config(Path(__file__).resolve().parents[1] / "config/config.yaml")
+        # The model predicting 8 has weight 2 out of 5, or one of four equal votes.
+        cases = (
+            ("shipped", shipped["inference"], "model", 3.2),
+            ("omitted", {}, "equal", 2.0),
+        )
+        for source, inference, weighting, expected_points in cases:
+            with self.subTest(source=source):
+                config = scout_config()
+                config["inference"] = inference
+                scout = FPLScout(
+                    config,
+                    model_loader=lambda path: ConstantModel(8 if path == "three.pkl" else 0),
+                )
+                points, diagnostics = scout._predict_ensemble(pd.DataFrame(index=[0]))
+                np.testing.assert_allclose(points, [expected_points])
+                self.assertEqual(diagnostics["ensemble_method"], "mean")
+                self.assertEqual(diagnostics["ensemble_weighting"], weighting)
+
     def test_weighted_ensemble_preserves_output_contract_and_caches_fixtures(self):
         models = {
             "one.pkl": ConstantModel(1),
@@ -240,7 +263,9 @@ class ScoutInferenceTests(unittest.TestCase):
         second = scout.predict_players(player_history(), gameweek=3)
 
         self.assertEqual(len(first), 20)
-        self.assertTrue(np.allclose(first.expected_points, 2.6))
+        spread = np.std([1, 2, 3, 3, 4])
+        self.assertTrue(np.allclose(first.expected_points, 2.6 - spread / 4))
+        self.assertAlmostEqual(first.attrs["inference"]["mean_model_spread"], spread)
         self.assertEqual(first.attrs["gameweek"], 3)
         self.assertEqual(first.attrs["inference"]["failed_models"], {})
         expected_columns = scout_config()["categorical_columns"] + [
@@ -251,6 +276,72 @@ class ScoutInferenceTests(unittest.TestCase):
         self.assertEqual(list(first.columns), expected_columns)
         self.assertEqual(self.fixture_calls, 1)
         self.assertTrue(first.equals(second))
+
+    def test_disagreement_only_discounts_the_fixture_where_models_differ(self):
+        scout = FPLScout(
+            scout_config(),
+            fixture_provider=self.fixtures,
+            model_loader=lambda path: (
+                VenueModel() if path in {"one.pkl", "two.pkl"} else ConstantModel(1)
+            ),
+        )
+
+        points, _ = scout._predict_ensemble(pd.DataFrame({"was_home": [True, False]}))
+
+        spread = np.std([3, 3, 1, 1, 1])
+        np.testing.assert_allclose(points, [1.8 - spread / 4, 1.0])
+
+    def test_all_ensemble_methods_with_model_and_equal_weights(self):
+        models = {
+            "one.pkl": ConstantModel(6),
+            "two.pkl": ConstantModel(0),
+            "three.pkl": VenueModel(),
+            "four.pkl": ConstantModel(2),
+        }
+        fixtures = pd.DataFrame({"was_home": [True, False]})
+        # Model three has twice the weight. Repeating its row gives an
+        # independent reference for the weighted statistics.
+        for weighting, venue_votes in (("model", 2), ("equal", 1)):
+            votes = np.array([[6, 6], [0, 0], [2, 2]] + [[3, 1]] * venue_votes)
+            mean = votes.mean(axis=0)
+            expected = {
+                "mean": mean,
+                "median": np.median(votes, axis=0),
+                "mean_minus_std_over_n": mean - votes.std(axis=0) / len(models),
+            }
+            for method, points in expected.items():
+                with self.subTest(weighting=weighting, method=method):
+                    config = scout_config()
+                    config["inference"].update(
+                        ensemble_method=method, ensemble_weighting=weighting
+                    )
+                    scout = FPLScout(config, model_loader=models.__getitem__)
+                    actual, diagnostics = scout._predict_ensemble(fixtures)
+                    np.testing.assert_allclose(actual, points)
+                    self.assertEqual(diagnostics["ensemble_method"], method)
+                    self.assertEqual(diagnostics["ensemble_weighting"], weighting)
+                    self.assertEqual(diagnostics["weights"]["three"], venue_votes)
+
+    def test_weighted_median_splits_exactly_half_the_surviving_weight(self):
+        config = scout_config()
+        config["inference"]["ensemble_method"] = "median"
+        models = {
+            "one.pkl": ConstantModel(1),
+            "two.pkl": ConstantModel(3),
+            "three.pkl": ConstantModel(9),
+            "four.pkl": ConstantModel(error="broken"),
+        }
+        scout = FPLScout(config, model_loader=models.__getitem__)
+        points, _ = scout._predict_ensemble(pd.DataFrame(index=[0]))
+        np.testing.assert_allclose(points, [6])
+
+    def test_invalid_ensemble_config_is_rejected(self):
+        for key in ("ensemble_method", "ensemble_weighting"):
+            with self.subTest(key=key):
+                config = scout_config()
+                config["inference"][key] = "unknown"
+                with self.assertRaisesRegex(ValueError, key):
+                    FPLScout(config)
 
     def test_logs_model_feature_names_and_live_coverage(self):
         scout = FPLScout(
@@ -289,7 +380,8 @@ class ScoutInferenceTests(unittest.TestCase):
 
         result = scout.predict_players(player_history(), gameweek=3)
 
-        self.assertTrue(np.allclose(result.expected_points, 7 / 3))
+        expected = 7 / 3 - np.std([1, 2, 4]) / 3
+        self.assertTrue(np.allclose(result.expected_points, expected))
         self.assertEqual(
             result.attrs["inference"]["failed_models"], {"three": "broken"}
         )
@@ -337,15 +429,16 @@ class ScoutInferenceTests(unittest.TestCase):
                 model_loader=lambda path: WrongContractModel(),
             )
 
-    def test_clips_negative_ensemble_predictions(self):
+    def test_clips_after_the_spread_discount(self):
         scout = FPLScout(
             scout_config(),
             fixture_provider=self.fixtures,
-            model_loader=lambda path: ConstantModel(-2),
+            model_loader=lambda path: ConstantModel(-3.75 if path == "four.pkl" else 1),
         )
 
         result = scout.predict_players(player_history(), gameweek=3)
 
+        # The weighted mean is 0.05 before the discount takes it below zero.
         self.assertTrue((result.expected_points == 0).all())
 
     def test_gameweek_one_uses_ownership_when_no_preseason_history_exists(self):
@@ -495,14 +588,18 @@ class ScoutInferenceTests(unittest.TestCase):
                     ],
                 }
             },
-            model_loader=lambda path: model,
+            model_loader=lambda path: (
+                model if path in {"one.pkl", "two.pkl"} else ConstantModel(2)
+            ),
         )
 
         predictions = scout.predict_players(player_history(), gameweek=3)
 
         self.assertEqual(len(predictions), 20)
         self.assertTrue((predictions["fixture_count"] == 2).all())
-        self.assertTrue((predictions["expected_points"] == 3 + 1).all())
+        # All models total four points. The two fixtures have the same spread.
+        spread = np.std([3, 3, 2, 2, 2])
+        self.assertTrue(np.allclose(predictions["expected_points"], 4 - 2 * spread / 4))
         # One home and one away match: no single venue, so each opponent
         # carries its own.
         self.assertTrue(

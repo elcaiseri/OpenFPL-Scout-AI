@@ -55,7 +55,13 @@ target_column:
 
 # Runtime inference behavior
 inference:
-  history_window: 5
+  # mean, median, or mean_minus_std_over_n (population std / successful model count)
+  ensemble_method: mean
+  # model uses models.<name>.weight (default 1); equal gives every model one vote.
+  ensemble_weighting: model
+  # Must match models/training_metadata.json dataset.history_window: the models
+  # were trained on prior-match means over this many matches.
+  history_window: 3
   minimum_successful_models: 3
   cache_fixtures: true
   fixture_cache_ttl_seconds: 300
@@ -110,35 +116,35 @@ data_archive:
   # Serving frozen forecasts still archives official results this often.
   results_interval_seconds: 300
 
-# Full-data refits from training/runs/2026-10-08-tuned (89,971 rows through GW5).
-# Weights were selected using development out-of-fold predictions.
+# Full-data refits on 3-match features (93,937 rows through GW11) from training run
+# 2026-11-29-history-window-3, with weights calibrated on its GW2-11 rolling predictions.
 models:
   linear_regression:
-    version: "2026-10-08-tuned"
-    last_trained: "October 8, 2026"
+    version: "2026-11-29-history-window-3"
+    last_trained: "November 29, 2026"
     path: "models/linear_regression_reg.pkl"
     year: 2026-2027
-    #weight: 0.15414759722009633
+    weight: 0.010000
 
   xgboost:
-    version: "2026-11-12-refitted"
-    last_trained: "November 12, 2026"
+    version: "2026-11-29-history-window-3"
+    last_trained: "November 29, 2026"
     path: "models/xgboost_reg.pkl"
     year: 2026-2027
-    #weight: 0.2621678786738037
+    weight: 0.650581
 
   catboost:
-    version: "2026-11-12-refitted"
-    last_trained: "November 12, 2026"
+    version: "2026-11-29-history-window-3"
+    last_trained: "November 29, 2026"
     path: "models/catboost_reg.pkl"
     year: 2026-2027
-    #weight: 0.31261567631493004
+    weight: 0.302063
 
   mlp:
-    version: "2026-11-12-refitted"
-    last_trained: "November 12, 2026"
+    version: "2026-11-29-history-window-3"
+    last_trained: "November 29, 2026"
     path: "models/mlp_reg.pkl"
     year: 2026-2027
-    #weight: 0.27106884779116996
+    weight: 0.037356
 
-version: "6.4.0"
+version: "6.5.0"
