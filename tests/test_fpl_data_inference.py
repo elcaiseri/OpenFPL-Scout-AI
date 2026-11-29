@@ -102,6 +102,30 @@ class FPLDataHistoryProviderTests(unittest.TestCase):
         self.assertEqual(result.loc[0, "clearances"], 3)
         self.assertEqual(client.download_calls, 1)
 
+    def test_matches_promoted_opponents_named_differently_by_each_source(self):
+        class PromotedOpponentClient(FakeClient):
+            def download_csv(self, season):
+                self.download_calls += 1
+                return source_csv().replace(b"Chelsea", b"Coventry"), "fpl-data-stats.csv"
+
+        provider = FPLDataHistoryProvider(
+            "2026_27",
+            client=PromotedOpponentClient(),
+            minimum_match_ratio=1.0,
+            refresh_ttl_seconds=3600,
+            acknowledge_permission_pending=True,
+        )
+        history = official_history()
+        history["opponent_team_name"] = "Coventry City"
+
+        result, diagnostics = provider.enrich(history, target_gameweek=3)
+
+        self.assertEqual(diagnostics["status"], "applied")
+        self.assertEqual(diagnostics["matched_rows"], 2)
+        self.assertNotIn("unmatched_opponents", diagnostics)
+        self.assertEqual(result.loc[1, "total_shots"], 3)
+        self.assertEqual(result["opponent_team_name"].tolist(), ["Coventry", "Coventry"])
+
     def test_rejects_wrong_season_and_negative_caches_failure(self):
         client = FakeClient(seasons=[Season("2025/26", "2025_26", 2025, 2026)])
         provider = FPLDataHistoryProvider(

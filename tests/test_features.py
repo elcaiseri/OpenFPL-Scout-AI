@@ -46,6 +46,21 @@ class FeaturePreparationTests(unittest.TestCase):
         self.assertEqual(result.loc[0, "opponent_team_name"], "Tottenham")
         self.assertNotIn("shots", result.columns)
 
+    def test_official_promoted_team_names_use_the_training_labels(self):
+        source = pd.DataFrame(
+            {
+                "team_name": ["Coventry City", "Hull City", "Ipswich Town"],
+                "opponent_team_name": ["Hull City", "Ipswich Town", "Coventry"],
+            }
+        )
+
+        result = normalize_fpl_columns(source)
+
+        self.assertEqual(result["team_name"].tolist(), ["Coventry", "Hull", "Ipswich"])
+        self.assertEqual(
+            result["opponent_team_name"].tolist(), ["Hull", "Ipswich", "Coventry"]
+        )
+
     def test_rolling_history_never_uses_current_match(self):
         source = pd.DataFrame(
             {

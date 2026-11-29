@@ -39,6 +39,12 @@ TEAM_NAME_ALIASES = {
     "Wolves": "Wolverhampton Wanderers",
     "Nott'm Forest": "Nottingham Forest",
     "Man City": "Manchester City",
+    # Official FPL uses these full names; FPL Data, and so every training
+    # season, uses the short ones. Map to the training labels so inference
+    # matches FPL Data rows and sends categories the models have seen.
+    "Coventry City": "Coventry",
+    "Hull City": "Hull",
+    "Ipswich Town": "Ipswich",
 }
 
 CATEGORICAL_FEATURES = [
