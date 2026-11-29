@@ -79,6 +79,27 @@ class FeaturePreparationTests(unittest.TestCase):
 
         self.assertEqual(double_gameweek.tolist(), [1.0, 1.0])
 
+    def test_rolling_history_keeps_each_player_when_ids_are_new_in_a_season(self):
+        # Player 2 first appears in season 2027, after player 3 has appeared,
+        # so pandas returns that group out of row order.
+        source = pd.DataFrame(
+            {
+                "_season": [2026, 2026, 2026, 2026, 2027, 2027, 2027, 2027, 2027, 2027],
+                "id": [1, 1, 3, 3, 1, 1, 2, 2, 3, 3],
+                "gameweek": [1, 2, 1, 2, 1, 2, 1, 2, 1, 2],
+                "minutes": [10, 20, 30, 40, 1, 2, 50, 60, 70, 80],
+            }
+        )
+
+        result = add_rolling_history(source, window=2).set_index(
+            ["_season", "id", "gameweek"]
+        )
+
+        self.assertEqual(result.loc[(2027, 2, 2), "minutes"], 50.0)
+        self.assertEqual(result.loc[(2027, 3, 2), "minutes"], 70.0)
+        self.assertEqual(result.loc[(2027, 1, 2), "minutes"], 1.0)
+        self.assertEqual(result.loc[(2026, 3, 2), "minutes"], 30.0)
+
     def test_rolling_history_features_only_use_prior_matches(self):
         source = pd.DataFrame(
             {

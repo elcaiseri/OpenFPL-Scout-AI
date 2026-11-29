@@ -194,6 +194,11 @@ def add_rolling_history(
         shifted.groupby(group_keys, sort=False).rolling(window, min_periods=1).mean()
     )
     rolling.index = rolling.index.droplevel([0, 1])
+    # groupby(sort=False) orders multi-key groups by each key's first appearance
+    # across the whole frame, not by row position: a player ID that is new in a
+    # later season comes after every ID seen earlier. Realign by row label
+    # before the positional lookup below.
+    rolling = rolling.reindex(prepared.index)
 
     # A double gameweek has two target rows but both forecasts are made before
     # the gameweek begins. Give both fixtures the history available at the
