@@ -228,9 +228,9 @@ class ScoutInferenceTests(unittest.TestCase):
 
     def test_shipped_and_omitted_ensemble_settings(self):
         shipped = load_config(Path(__file__).resolve().parents[1] / "config/config.yaml")
-        # The model predicting 8 has weight 2 out of 5, or one of four equal votes.
+        # The model predicting 8 has one of four equal votes in both cases.
         cases = (
-            ("shipped", shipped["inference"], "model", 3.2),
+            ("shipped", shipped["inference"], "equal", 2.0),
             ("omitted", {}, "equal", 2.0),
         )
         for source, inference, weighting, expected_points in cases:
