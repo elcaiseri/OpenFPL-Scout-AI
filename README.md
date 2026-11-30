@@ -21,8 +21,9 @@ responsive web dashboard and FastAPI service.
 - A four-model ensemble produces player projections from leakage-safe recent
   form, minutes, ownership, and fixture context. The shipped
   `config/config.yaml` sets `ensemble_method: mean` and
-  `ensemble_weighting: model` to use the calibrated weights under `models`.
-  Omitting both settings gives an equal-weight mean.
+  `ensemble_weighting: equal`, so each successful model contributes equally;
+  omitting both settings gives the same. Set `ensemble_weighting: model` to use
+  the calibrated weights under `models`.
   Other methods are `median` and `mean_minus_std_over_n` (mean minus
   population standard deviation divided by the number of successful models).
   Model weighting uses each successful model's configured weight (default 1)
