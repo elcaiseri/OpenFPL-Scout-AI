@@ -58,7 +58,7 @@ inference:
   # mean, median, or mean_minus_std_over_n (population std / successful model count)
   ensemble_method: mean
   # model uses models.<name>.weight (default 1); equal gives every model one vote.
-  ensemble_weighting: model
+  ensemble_weighting: equal
   # Must match models/training_metadata.json dataset.history_window: the models
   # were trained on prior-match means over this many matches.
   history_window: 3
@@ -117,7 +117,8 @@ data_archive:
   results_interval_seconds: 300
 
 # Full-data refits on 3-match features (93,937 rows through GW11) from training run
-# 2026-11-29-history-window-3, with weights calibrated on its GW2-11 rolling predictions.
+# 2026-11-29-history-window-3. The weights were calibrated on its GW2-11 rolling
+# predictions and apply only with inference.ensemble_weighting: model.
 models:
   linear_regression:
     version: "2026-11-29-history-window-3"
