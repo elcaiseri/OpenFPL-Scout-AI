@@ -1,0 +1,104 @@
+{
+ "gameweek": 14,
+ "source": "preview",
+ "captured_at": "2026-12-04T09:05:56.298920+00:00",
+ "max_owned": 10.0,
+ "picks": [
+  {
+   "id": 226,
+   "element_type": 1,
+   "web_name": "Pickford",
+   "team_name": "Everton",
+   "opponent_team_name": "Fulham",
+   "was_home": true,
+   "gameweek": 14,
+   "expected_points": 3.8019052723,
+   "fixture_count": 1,
+   "owned": 8.2
+  },
+  {
+   "id": 597,
+   "element_type": 1,
+   "web_name": "Suzuki",
+   "team_name": "Aston Villa",
+   "opponent_team_name": "Crystal Palace",
+   "was_home": true,
+   "gameweek": 14,
+   "expected_points": 3.3725223784,
+   "fixture_count": 1,
+   "owned": 4.2
+  },
+  {
+   "id": 60,
+   "element_type": 2,
+   "web_name": "Hill",
+   "team_name": "Bournemouth",
+   "opponent_team_name": "Hull",
+   "was_home": true,
+   "gameweek": 14,
+   "expected_points": 4.0362227347,
+   "fixture_count": 1,
+   "owned": 7.8
+  },
+  {
+   "id": 230,
+   "element_type": 2,
+   "web_name": "Branthwaite",
+   "team_name": "Everton",
+   "opponent_team_name": "Fulham",
+   "was_home": true,
+   "gameweek": 14,
+   "expected_points": 3.9091201058,
+   "fixture_count": 1,
+   "owned": 2.3
+  },
+  {
+   "id": 336,
+   "element_type": 3,
+   "web_name": "Okafor",
+   "team_name": "Leeds",
+   "opponent_team_name": "Ipswich",
+   "was_home": true,
+   "gameweek": 14,
+   "expected_points": 4.1826252489,
+   "fixture_count": 1,
+   "owned": 2.6
+  },
+  {
+   "id": 236,
+   "element_type": 3,
+   "web_name": "Dewsbury-Hall",
+   "team_name": "Everton",
+   "opponent_team_name": "Fulham",
+   "was_home": true,
+   "gameweek": 14,
+   "expected_points": 4.1422797629,
+   "fixture_count": 1,
+   "owned": 6.8
+  },
+  {
+   "id": 26,
+   "element_type": 4,
+   "web_name": "Havertz",
+   "team_name": "Arsenal",
+   "opponent_team_name": "Tottenham",
+   "was_home": false,
+   "gameweek": 14,
+   "expected_points": 3.2816638552,
+   "fixture_count": 1,
+   "owned": 5.8
+  },
+  {
+   "id": 491,
+   "element_type": 4,
+   "web_name": "Igor Jesus",
+   "team_name": "Nottingham Forest",
+   "opponent_team_name": "Brighton",
+   "was_home": true,
+   "gameweek": 14,
+   "expected_points": 2.8422691556,
+   "fixture_count": 1,
+   "owned": 1.1
+  }
+ ]
+}

@@ -1,0 +1,104 @@
+{
+ "gameweek": 13,
+ "source": "preview",
+ "captured_at": "2026-11-30T18:01:09.696435+00:00",
+ "max_owned": 10.0,
+ "picks": [
+  {
+   "id": 350,
+   "element_type": 1,
+   "web_name": "A.Becker",
+   "team_name": "Liverpool",
+   "opponent_team_name": "Sunderland",
+   "was_home": true,
+   "gameweek": 13,
+   "expected_points": 3.6126037035,
+   "fixture_count": 1,
+   "owned": 5.0
+  },
+  {
+   "id": 226,
+   "element_type": 1,
+   "web_name": "Pickford",
+   "team_name": "Everton",
+   "opponent_team_name": "Aston Villa",
+   "was_home": false,
+   "gameweek": 13,
+   "expected_points": 3.5791936823,
+   "fixture_count": 1,
+   "owned": 8.2
+  },
+  {
+   "id": 362,
+   "element_type": 2,
+   "web_name": "Jacquet",
+   "team_name": "Liverpool",
+   "opponent_team_name": "Sunderland",
+   "was_home": true,
+   "gameweek": 13,
+   "expected_points": 4.1419021463,
+   "fixture_count": 1,
+   "owned": 5.7
+  },
+  {
+   "id": 566,
+   "element_type": 2,
+   "web_name": "Silva",
+   "team_name": "Bournemouth",
+   "opponent_team_name": "Brighton",
+   "was_home": true,
+   "gameweek": 13,
+   "expected_points": 3.8873421508,
+   "fixture_count": 1,
+   "owned": 4.4
+  },
+  {
+   "id": 53,
+   "element_type": 3,
+   "web_name": "Manzambi",
+   "team_name": "Aston Villa",
+   "opponent_team_name": "Everton",
+   "was_home": true,
+   "gameweek": 13,
+   "expected_points": 3.982388955,
+   "fixture_count": 1,
+   "owned": 8.9
+  },
+  {
+   "id": 481,
+   "element_type": 3,
+   "web_name": "Anderson",
+   "team_name": "Manchester City",
+   "opponent_team_name": "Leeds",
+   "was_home": true,
+   "gameweek": 13,
+   "expected_points": 3.9362308812,
+   "fixture_count": 1,
+   "owned": 3.6
+  },
+  {
+   "id": 295,
+   "element_type": 4,
+   "web_name": "McBurnie",
+   "team_name": "Hull",
+   "opponent_team_name": "Nottingham Forest",
+   "was_home": true,
+   "gameweek": 13,
+   "expected_points": 3.805316867,
+   "fixture_count": 1,
+   "owned": 2.9
+  },
+  {
+   "id": 26,
+   "element_type": 4,
+   "web_name": "Havertz",
+   "team_name": "Arsenal",
+   "opponent_team_name": "Brentford",
+   "was_home": false,
+   "gameweek": 13,
+   "expected_points": 3.6346461805,
+   "fixture_count": 1,
+   "owned": 5.7
+  }
+ ]
+}
