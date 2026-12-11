@@ -3603,19 +3603,24 @@ select {
     gap: 10px;
 }
 
-.report-oss .community-link-sponsor {
+.report-oss .community-link-support {
     color: var(--paper);
     background: transparent;
     border: 1px solid var(--line);
 }
 
-.report-oss .community-link-sponsor svg {
-    fill: #ea4aaa;
+/* Stroked cup, unlike the solid GitHub mark. */
+.report-oss .community-link-support svg {
+    fill: none;
+    stroke: #ffdd00;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
-.report-oss .community-link-sponsor:hover {
-    border-color: #ea4aaa;
-    box-shadow: 0 12px 30px rgba(234, 74, 170, 0.16);
+.report-oss .community-link-support:hover {
+    border-color: #ffdd00;
+    box-shadow: 0 12px 30px rgba(255, 221, 0, 0.14);
 }
 
 @media (max-width: 900px) {

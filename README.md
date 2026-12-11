@@ -298,9 +298,10 @@ Built by [Islam Kassem](https://kassem.dev/), Senior AI/ML Engineer in Riyadh ([
 
 ## Support OpenFPL
 
-If OpenFPL helps your FPL season, consider
-[sponsoring its development on GitHub](https://github.com/sponsors/elcaiseri).
-Sponsorship helps cover hosting, data infrastructure, and ongoing maintenance.
+If OpenFPL helps your FPL season, you can
+[buy me a coffee](https://buymeacoffee.com/kassem.dev) or
+[sponsor its development on GitHub](https://github.com/sponsors/elcaiseri).
+Support helps cover hosting, data infrastructure, and ongoing maintenance.
 
 ## License
 
