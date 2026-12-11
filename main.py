@@ -1,15 +1,22 @@
-"""OpenFPL Scout API with official FPL data and guarded stat enrichment."""
+"""OpenFPL Scout AI Team API with official FPL data and guarded stat enrichment."""
 
 from __future__ import annotations
 
+import hashlib
 import json
+import mimetypes
 import os
+import pathlib
+import re
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from functools import lru_cache
 from typing import Any, Callable, Literal, Mapping, Optional
 
 import aiofiles
 from fastapi import Depends, FastAPI, HTTPException, Path, Query
-from fastapi.responses import HTMLResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
@@ -27,6 +34,7 @@ from src.models import (
 from src.official_fpl import OfficialFPLAPIError, OfficialFPLNotFoundError
 from src.scout import FPLScout, InferenceError
 from src.team_rating import rate_manager_team
+from src.transfers import clubs_over_limit, suggest_transfers
 from src.utils import load_config
 
 logger = get_logger(__name__)
@@ -126,7 +134,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="OpenFPL API",
+    title="OpenFPL Scout AI Team API",
     description=(
         "AI-powered FPL Scout using official Fantasy Premier League data with "
         "guarded historical-stat enrichment"
@@ -137,8 +145,47 @@ app = FastAPI(
     **_documentation_config(IS_PRODUCTION),
 )
 
-app.mount("/static", StaticFiles(directory="static"), name="static")
-app.mount("/assets", StaticFiles(directory="assets"), name="assets")
+# The app's ~800-player list is ~540KB of JSON and gzips to ~45KB; on a phone
+# that download used to hold up the squad prediction.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+# Python 3.9's built-in table lacks .woff2 and .webp, and the slim image has
+# no /etc/mime.types to add them, so StaticFiles would mislabel the display
+# font and the logo.
+mimetypes.add_type("font/woff2", ".woff2")
+mimetypes.add_type("image/webp", ".webp")
+
+# Sent with the page and every /static file. Without it, browsers guess how
+# long to reuse a file from its Last-Modified date, and a phone could keep a
+# previous deploy's CSS and JS for days beside the new page. A kept copy is
+# still reused, after a quick 304 check against its ETag.
+NO_CACHE_HEADERS = {"Cache-Control": "no-cache"}
+
+
+class RevalidatingStaticFiles(StaticFiles):
+    """Static files that browsers check with the server before reusing."""
+
+    cache_headers: Mapping[str, str] = NO_CACHE_HEADERS
+
+    def file_response(self, *args: Any, **kwargs: Any) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(self.cache_headers)
+        return response
+
+
+class CachedAssetFiles(RevalidatingStaticFiles):
+    """Images that browsers reuse for a day before checking again.
+
+    Logos and icons are linked on every page and rarely change, so a repeat
+    visit skips even the revalidation round trip. A replaced image reaches
+    everyone within a day; give it a new file name to show it at once.
+    """
+
+    cache_headers = {"Cache-Control": "public, max-age=86400"}
+
+
+app.mount("/static", RevalidatingStaticFiles(directory="static"), name="static")
+app.mount("/assets", CachedAssetFiles(directory="assets"), name="assets")
 
 
 def _uses_bearer_auth(dependency) -> bool:
@@ -183,12 +230,44 @@ def _api_catalog():
     return groups
 
 
-@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+# The page links its stylesheet and script by content, so a deploy's page never
+# runs beside an older copy of either that a browser kept from before the
+# no-cache header existed.
+VERSIONED_ASSETS = ("/static/style.css", "/static/script.js")
+
+
+@lru_cache(maxsize=None)
+def _asset_version(path: str) -> str:
+    content = pathlib.Path(path.lstrip("/")).read_bytes()
+    return hashlib.sha256(content).hexdigest()[:12]
+
+
+def _with_asset_versions(page: str) -> str:
+    for path in VERSIONED_ASSETS:
+        try:
+            version = _asset_version(path)
+        except OSError:
+            logger.warning("Could not version %s; linking it unversioned", path)
+            continue
+        page = page.replace(f'"{path}"', f'"{path}?v={version}"')
+    return page
+
+
+# Uptime monitors, link checkers and crawlers often send HEAD. FastAPI's
+# @app.get answers it with 405, unlike the /static and /assets mounts, so the
+# site's root pages accept it explicitly; uvicorn then sends headers only.
+PAGE_METHODS = ["GET", "HEAD"]
+
+
+@app.api_route(
+    "/", methods=PAGE_METHODS, response_class=HTMLResponse, include_in_schema=False
+)
 async def serve_index():
     """Serve the OpenFPL web application."""
     try:
         async with aiofiles.open("static/index.html", "r") as file:
-            return HTMLResponse(content=await file.read())
+            page = _with_asset_versions(await file.read())
+        return HTMLResponse(content=page, headers=NO_CACHE_HEADERS)
     except FileNotFoundError as error:
         raise HTTPException(
             status_code=404, detail="static/index.html not found"
@@ -198,6 +277,89 @@ async def serve_index():
         raise HTTPException(
             status_code=500, detail="Failed to read index.html"
         ) from error
+
+
+SITE_URL = os.getenv("OPENFPL_SITE_URL", "https://openfpl.kassem.dev").rstrip("/")
+
+ROBOTS_TXT = f"""User-agent: *
+Allow: /
+Disallow: /docs
+Disallow: /redoc
+Disallow: /openapi.json
+
+Sitemap: {SITE_URL}/sitemap.xml
+"""
+
+# /api returns JSON, so the sitemap lists only the two indexable HTML pages.
+SITEMAP_PATHS = ("/", "/static/report/index.html")
+
+
+@app.api_route(
+    "/robots.txt",
+    methods=PAGE_METHODS,
+    response_class=PlainTextResponse,
+    include_in_schema=False,
+)
+async def serve_robots() -> PlainTextResponse:
+    """Serve robots.txt so crawlers index the app but skip the API consoles."""
+    return PlainTextResponse(
+        content=ROBOTS_TXT, headers={"Cache-Control": "public, max-age=86400"}
+    )
+
+
+@app.api_route("/sitemap.xml", methods=PAGE_METHODS, include_in_schema=False)
+async def serve_sitemap() -> Response:
+    """Serve a sitemap covering the app and the technical report."""
+    entries = "".join(
+        f"<url><loc>{SITE_URL}{path}</loc>"
+        f"<changefreq>{'daily' if path == '/' else 'monthly'}</changefreq>"
+        f"<priority>{'1.0' if path == '/' else '0.6'}</priority></url>"
+        for path in SITEMAP_PATHS
+    )
+    body = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        f"{entries}</urlset>"
+    )
+    return Response(
+        content=body,
+        media_type="application/xml",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+# Browsers, crawlers and iOS request these root paths whatever the page links,
+# so they get the site icon instead of a 404.
+FAVICON_PATH = "assets/favicon.ico"
+APPLE_TOUCH_ICON_PATH = "assets/apple-touch-icon-predictive-lion-frameless.png"
+ICON_CACHE_HEADERS = {"Cache-Control": "public, max-age=604800"}
+APPLE_TOUCH_ICON_VARIANT = re.compile(r"(\d+x\d+)?(-?precomposed)?")
+
+
+@app.api_route("/favicon.ico", methods=PAGE_METHODS, include_in_schema=False)
+async def serve_favicon() -> FileResponse:
+    """Serve the 16-48 px site icon browsers request by default."""
+    return FileResponse(
+        FAVICON_PATH, media_type="image/x-icon", headers=ICON_CACHE_HEADERS
+    )
+
+
+@app.api_route("/apple-touch-icon.png", methods=PAGE_METHODS, include_in_schema=False)
+async def serve_apple_touch_icon() -> FileResponse:
+    """Serve the 180 px home-screen icon iOS requests by default."""
+    return FileResponse(
+        APPLE_TOUCH_ICON_PATH, media_type="image/png", headers=ICON_CACHE_HEADERS
+    )
+
+
+@app.api_route(
+    "/apple-touch-icon-{variant}.png", methods=PAGE_METHODS, include_in_schema=False
+)
+async def serve_apple_touch_icon_variant(variant: str) -> FileResponse:
+    """Serve the same icon for the sized and precomposed names iOS also tries."""
+    if not APPLE_TOUCH_ICON_VARIANT.fullmatch(variant):
+        raise HTTPException(status_code=404, detail="Not Found")
+    return await serve_apple_touch_icon()
 
 
 @app.get(
@@ -235,8 +397,15 @@ async def check_health():
             "start_gameweek": scout.fpl_data_start_gameweek,
             "season": scout.fpl_data_season,
             "permission_status": scout.fpl_data_permission_status,
+            "permission_pending_acknowledged": (
+                scout.fpl_data_permission_acknowledged
+            ),
+            "remote_downloads_allowed": bool(
+                getattr(scout.fpl_data_provider, "remote_download_allowed", False)
+            ),
             "last_result": scout.last_data_enrichment,
         },
+        "data_archive": scout.data_archive.status(),
         "models": len(scout.model_artifacts),
     }
 
@@ -775,46 +944,122 @@ async def get_official_fpl_phase_winners(
     return _official_item(f"/winners/phase/{phase_id}/", result)
 
 
+# Current official details the web app shows for each squad player. They come
+# with the squad, so a browser need not download all ~670 players for them.
+SQUAD_OFFICIAL_FIELDS = (
+    "team_id",
+    "position",
+    "price",
+    "selected_by_percent",
+    "status",
+    "can_select",
+    "news",
+    "chance_of_playing_next_round",
+    "total_points",
+)
+
+
+def _with_official_details(players: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Add each squad player's current official details to its prediction.
+
+    Predicted values win where both have a field. The details come from the
+    official client's cached bootstrap; if it cannot be read, the squad is
+    returned as predicted rather than failing the request.
+    """
+    mapped_players = getattr(scout.official_client, "mapped_players", None)
+    if not callable(mapped_players):
+        return players
+    try:
+        official = {int(player["id"]): player for player in mapped_players()}
+    except Exception as error:
+        logger.warning("Serving the squad without official details: %s", error)
+        return players
+    detailed = []
+    for player in players:
+        details = official.get(int(player.get("id") or 0), {})
+        detailed.append(
+            {
+                **{
+                    field: details[field]
+                    for field in SQUAD_OFFICIAL_FIELDS
+                    if field in details
+                },
+                **player,
+            }
+        )
+    return detailed
+
+
+def _before_deadline(gameweek: int) -> bool:
+    """Whether the gameweek's official deadline is known and still ahead.
+
+    Transfers for a gameweek can be made only before its deadline. This is
+    read from official FPL, not from the forecast's frozen flag: with the
+    archive off, or a freeze that failed, a closed gameweek is not frozen.
+    """
+    bootstrap = getattr(scout.official_client, "bootstrap", None)
+    if not callable(bootstrap):
+        return False
+    try:
+        events = bootstrap().get("events", [])
+    except Exception as error:
+        logger.warning("Could not read the GW%d deadline: %s", gameweek, error)
+        return False
+    event = next(
+        (item for item in events if int(item.get("id") or 0) == int(gameweek)), None
+    )
+    try:
+        deadline = datetime.fromisoformat(
+            str((event or {}).get("deadline_time")).replace("Z", "+00:00")
+        )
+    except ValueError:
+        return False
+    if deadline.tzinfo is None:
+        deadline = deadline.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) < deadline
+
+
 async def _generate_scout_response(
     gameweek: Optional[int], public=False
 ) -> ResponseModel:
     try:
-        predictions = await run_in_threadpool(scout.get_official_predictions, gameweek)
+        # The web page may get a stale forecast at once: it then asks for
+        # /api/scout/refresh in a request of its own (refresh_due).
+        predictions = await run_in_threadpool(
+            scout.get_official_predictions,
+            gameweek,
+            collect_results=not public,
+            allow_stale=public,
+        )
         team = await run_in_threadpool(scout.select_optimal_team, predictions)
+        await run_in_threadpool(scout.data_archive.capture_squad, predictions, team)
         prediction_gameweek = int(predictions.attrs["gameweek"])
-        if public:
-            logger.info(
-                "Generated public scout team for gameweek %d",
-                prediction_gameweek,
-            )
-            return ResponseModel(
-                scout_team=json.loads(team.to_json(orient="records")),
-                player_points=[],
-                gameweek=prediction_gameweek,
-                strategy=str(
-                    predictions.attrs.get("inference", {}).get(
-                        "strategy", "model-ensemble"
-                    )
-                ),
-                version=config.get("version", "1.0.0"),
-                source=str(predictions.attrs.get("source", "official-fpl")),
-            )
-        else:
-            logger.info(
-                "Generated public scout team for gameweek %d", prediction_gameweek
-            )
-            return ResponseModel(
-                scout_team=json.loads(team.to_json(orient="records")),
-                player_points=json.loads(predictions.to_json(orient="records")),
-                gameweek=prediction_gameweek,
-                strategy=str(
-                    predictions.attrs.get("inference", {}).get(
-                        "strategy", "model-ensemble"
-                    )
-                ),
-                version=config.get("version", "1.0.0"),
-                source=str(predictions.attrs.get("source", "official-fpl")),
-            )
+        scout_team = await run_in_threadpool(
+            _with_official_details, json.loads(team.to_json(orient="records"))
+        )
+        logger.info(
+            "Generated %s scout team for gameweek %d",
+            "public" if public else "authenticated",
+            prediction_gameweek,
+        )
+        return ResponseModel(
+            scout_team=scout_team,
+            player_points=[]
+            if public
+            else json.loads(predictions.to_json(orient="records")),
+            gameweek=prediction_gameweek,
+            strategy=str(
+                predictions.attrs.get("inference", {}).get(
+                    "strategy", "model-ensemble"
+                )
+            ),
+            version=config.get("version", "1.0.0"),
+            source=str(predictions.attrs.get("source", "official-fpl")),
+            frozen=bool(predictions.attrs.get("frozen", False)),
+            forecast_captured_at=predictions.attrs.get("forecast_captured_at"),
+            freeze_method=predictions.attrs.get("freeze_method"),
+            refresh_due=bool(predictions.attrs.get("refresh_due", False)),
+        )
     except OfficialFPLAPIError as error:
         logger.exception("Official FPL data request failed")
         raise HTTPException(status_code=502, detail=str(error)) from error
@@ -835,6 +1080,51 @@ async def generate_public_scout_team(
 ):
     """Generate the web app's scout team from official and enriched history."""
     return await _generate_scout_response(gameweek, public=True)
+
+
+@app.post(
+    "/api/scout/sync-results",
+    tags=["Scout AI"],
+    summary="Collect official results after displaying a saved squad",
+    operation_id="sync_public_scout_results",
+)
+async def sync_public_scout_results() -> dict[str, str]:
+    """Keep archive work in an active request without delaying the squad.
+
+    Collection retains its archive cooldown. A separate request keeps CPU
+    available on request-billed Cloud Run without awaiting it in the web UI.
+    """
+    result = await run_in_threadpool(
+        scout.data_archive.collect_results, scout.official_client
+    )
+    return {"status": str(result["status"])}
+
+
+@app.post(
+    "/api/scout/refresh",
+    tags=["Scout AI"],
+    summary="Predict a gameweek again after a stale squad was served",
+    operation_id="refresh_public_scout_predictions",
+)
+async def refresh_public_scout_predictions(
+    gameweek: Optional[int] = Query(None, ge=1, le=38),
+) -> dict[str, str]:
+    """Refresh a cached forecast inside a request of its own.
+
+    A squad response with `refresh_due` was served from an older forecast
+    so the page did not wait. The page then calls this, and the prediction
+    runs while this request holds CPU, which request-billed Cloud Run only
+    allocates during requests. It joins a prediction already under way.
+    """
+    try:
+        status = await run_in_threadpool(scout.refresh_predictions, gameweek)
+    except OfficialFPLAPIError as error:
+        logger.exception("Official FPL data request failed during refresh")
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    except (InferenceError, ValueError) as error:
+        logger.exception("Scout refresh failed")
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {"status": status}
 
 
 @app.get(
@@ -867,7 +1157,7 @@ async def rate_public_manager_team(
             picks_gameweek,
         )
         predictions = await run_in_threadpool(
-            scout.get_official_predictions, gameweek
+            scout.get_official_predictions, gameweek, collect_results=False
         )
         prediction_gameweek = int(predictions.attrs["gameweek"])
 
@@ -878,14 +1168,21 @@ async def rate_public_manager_team(
             if player.get("id") is not None
         }
         squad = []
-        missing_players = []
         for pick in picks_payload.get("picks", []):
             player_id = int(pick.get("element") or 0)
+            official = pick.get("player") or {}
             prediction = predictions_by_id.get(player_id)
             if prediction is None:
-                missing_players.append(player_id)
-                continue
-            official = pick.get("player") or {}
+                # Players FPL no longer lets managers select (for example, after
+                # leaving the league) lack a projection, as do players added
+                # after a closed gameweek's frozen forecast was captured. They
+                # still count toward the published squad, with no points and no
+                # availability, and are flagged ``projection_missing``.
+                prediction = {
+                    "expected_points": 0.0,
+                    "availability_factor": 0.0,
+                    "projection_missing": True,
+                }
             role = (
                 "captain"
                 if pick.get("is_captain")
@@ -903,15 +1200,25 @@ async def rate_public_manager_team(
                     "role": role,
                 }
             )
-        if missing_players:
-            raise ValueError(
-                "Could not project every published squad player: "
-                + ", ".join(str(player_id) for player_id in missing_players)
-            )
-
         benchmark = await run_in_threadpool(scout.select_optimal_team, predictions)
         benchmark_records = json.loads(benchmark.to_json(orient="records"))
         rating = rate_manager_team(squad, benchmark_records)
+        frozen = bool(predictions.attrs.get("frozen", False))
+        bank = manager.get("last_deadline_bank")
+        transfers_open = not frozen and await run_in_threadpool(
+            _before_deadline, prediction_gameweek
+        )
+        transfers = (
+            []
+            if not transfers_open
+            else await run_in_threadpool(
+                lambda: suggest_transfers(
+                    squad,
+                    _with_official_details(prediction_records),
+                    None if bank is None else float(bank),
+                )
+            )
+        )
         manager_name = " ".join(
             str(manager.get(field) or "").strip()
             for field in ("player_first_name", "player_last_name")
@@ -930,6 +1237,11 @@ async def rate_public_manager_team(
             ),
             version=config.get("version", "1.0.0"),
             source=str(predictions.attrs.get("source", "official-fpl")),
+            frozen=frozen,
+            bank=bank,
+            transfers_open=transfers_open,
+            transfers=transfers,
+            clubs_over_limit=clubs_over_limit(squad),
             **rating,
         )
     except HTTPException as error:
@@ -1007,7 +1319,8 @@ async def get_player_predictions(
                 if str(candidate or "").casefold() != str(value).casefold():
                     return False
             elif key == "was_home":
-                if bool(candidate) != value:
+                # Blank and mixed-venue double gameweeks have no single venue.
+                if candidate is None or bool(candidate) != value:
                     return False
             elif candidate != value:
                 return False

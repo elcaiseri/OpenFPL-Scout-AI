@@ -8,11 +8,18 @@ class ResponseModel(BaseModel):
     player_points: List[Dict[str, Any]] = Field(default_factory=list)
     gameweek: int
     strategy: str = "model-ensemble"
-    version: str = "6.0.0"
+    version: str = "6.5.0"
     source: str = "official-fpl"
-    credits: str = (
-        "OpenFPL Scout AI | Official FPL + FPL Data when available | @elcaiseri, 2026"
-    )
+    # True once the deadline has passed: the archived pre-deadline forecast.
+    frozen: bool = False
+    forecast_captured_at: Optional[str] = None
+    # How a frozen forecast was frozen: "deadline" (captured before it) or
+    # "after-deadline" (frozen on the gameweek's first recall after it).
+    freeze_method: Optional[str] = None
+    # True when an older forecast was served so the page did not wait; the
+    # page then calls POST /api/scout/refresh, where the prediction runs.
+    refresh_due: bool = False
+    credits: str = "OpenFPL Scout AI Team | Official FPL + FPL Data when available | Islam Kassem (kassem.dev), 2026"
 
 
 class TeamRatingModel(BaseModel):
@@ -33,8 +40,20 @@ class TeamRatingModel(BaseModel):
     risks: List[str] = Field(default_factory=list)
     squad: List[Dict[str, Any]] = Field(default_factory=list)
     strategy: str = "model-ensemble"
-    version: str = "6.0.0"
+    version: str = "6.5.0"
     source: str = "official-fpl"
+    frozen: bool = False
+    # The manager's bank at the last deadline, in £m, when FPL publishes it.
+    bank: Optional[float] = None
+    # Whether transfers can still be made: the gameweek's official deadline
+    # is ahead (independent of forecast freezing).
+    transfers_open: bool = False
+    # Single transfers that raise the squad's projection within the bank, best
+    # first; empty unless transfers_open (see src/transfers.py).
+    transfers: List[Dict[str, Any]] = Field(default_factory=list)
+    # Clubs with more than three of the squad's players, e.g. after a
+    # real-life transfer; FPL's next transfer out must come from one.
+    clubs_over_limit: Dict[str, int] = Field(default_factory=dict)
 
 
 class OfficialFPLCollectionModel(BaseModel):
@@ -95,4 +114,10 @@ class PlayerPointsModel(BaseModel):
     )
     web_name: Optional[str] = Field(None, description="Player name")
     team_name: Optional[str] = Field(None, description="Team name")
-    was_home: Optional[bool] = Field(None, description="Whether the match at home")
+    was_home: Optional[bool] = Field(
+        None,
+        description=(
+            "Whether every fixture is at home (true) or away (false); players "
+            "with no fixture or with both venues match neither"
+        ),
+    )

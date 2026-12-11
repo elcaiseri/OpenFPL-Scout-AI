@@ -1,8 +1,8 @@
-# OpenFPL Scout API
+# OpenFPL Scout AI Team API
 
-Version: 6.0.0
+Version: 6.5.0
 
-OpenFPL Scout generates player projections and a positional 15-player squad.
+OpenFPL Scout AI Team generates player projections and a positional 15-player squad.
 The public official Fantasy Premier League API remains the authoritative
 runtime source. From GW2, missing match-stat inputs can be filled by guarded
 FPL Data enrichment when the exact configured season is available.
@@ -25,7 +25,8 @@ identity or upcoming fixture context.
 
 No football-data.org key, RapidAPI data feed, or user-uploaded statistics file
 is required. Official responses are cached briefly in memory. FPL Data is
-cached for six hours and failures fall back to official-only inference.
+refreshed every six hours and failures fall back to the last good dataset or
+to official-only inference.
 
 Before the first gameweek, official current-season match history is empty.
 OpenFPL therefore leaves form statistics unknown and lets each trained model's
@@ -52,6 +53,13 @@ Authorization: Bearer <API_TOKEN>
 Set comma-separated server tokens in `VALID_API_KEYS`.
 For local development, `.env` is loaded automatically without overriding any
 variables already supplied by the process or deployment environment.
+
+The public `POST /api/scout/sync-results` collects official match results into
+the archive and returns a `status` (`saved`, `throttled`, `disabled`, or
+`failed`). The dashboard starts it after displaying a saved squad; its
+five-minute cooldown limits repeated collection. Public squad and team-rating
+reads do not wait for this collection. Live predictions still archive their
+inputs and forecasts before returning.
 
 ## API tags and endpoints
 
@@ -153,7 +161,33 @@ Team ratings use the latest picks made public by official FPL. When planning a
 future Gameweek, OpenFPL scores that published lineup with the selected
 Gameweek's projections. The 100-point rating allocates 80 points to starting-XI
 quality against the budget-free AI benchmark, 10 to captaincy, and 10 to
-availability.
+availability. A picked player FPL no longer lets managers select (for example,
+after leaving the league) is scored with zero points and zero availability and
+is marked `projection_missing`.
+
+A rating also returns `bank` (the manager's bank at the last deadline, in £m)
+and `transfers_open`, which is true while the Gameweek's official deadline is
+ahead, whether or not its forecast is frozen. While it is, `transfers` lists
+up to three single transfers, best first. Each swaps one player for a player
+in the same position whom current official data lets a manager buy to play
+(selectable, not injured, suspended or departed, chance of playing above
+zero), costs at most the bank plus the outgoing player's current price, and
+leaves every club at three players or fewer; FPL does not publish selling
+prices, so affordability is approximate. `gain` is the change in the squad's
+best XI plus captain, and `cost` the price difference. `clubs_over_limit`
+names clubs with more than three of the squad's players, which a real-life
+transfer can cause: FPL then requires the next transfer out to come from that
+club, so only those sales are suggested.
+
+Projections are made per fixture: double-gameweek players receive the sum of
+both matches, and players whose club has no fixture receive zero. Model points
+are multiplied by `availability_factor`, the player's current official chance
+of playing, and players with zero availability are never selected.
+
+A double-gameweek player's `opponent_team_name` joins both opponents
+(`"Chelsea / Tottenham"`). `was_home` is set only when every fixture shares the
+venue; with one home and one away match it is `null` and each opponent carries
+its venue (`"Chelsea (H) / Tottenham (A)"`).
 
 ## Response
 
@@ -162,11 +196,43 @@ availability.
   "scout_team": [],
   "player_points": [],
   "gameweek": 1,
-  "version": "6.0.0",
+  "version": "6.5.0",
   "source": "official-fpl+fpl-data",
-  "credits": "OpenFPL Scout AI | Official FPL + FPL Data when available | @elcaiseri, 2026"
+  "frozen": true,
+  "forecast_captured_at": "2026-08-29T09:58:12+00:00",
+  "freeze_method": "deadline",
+  "credits": "OpenFPL Scout AI Team | Official FPL + FPL Data when available | Islam Kassem (kassem.dev), 2026"
 }
 ```
+
+`frozen` is true once the Gameweek's deadline has passed: the response is the
+frozen forecast, made at `forecast_captured_at`, and it does not change on
+later requests. `freeze_method` says how it was frozen: `deadline` for the
+forecast captured before the deadline, or `after-deadline` for a closed
+Gameweek that had no such forecast (for example, one that closed before frozen
+forecasts shipped) and was frozen on its first recall. That freeze keeps an
+older version's forecast when its archive proves it predates the deadline, and
+otherwise the prediction made on that recall. Open Gameweeks are predicted live
+and report `frozen: false`, as do closed ones when the archive is disabled.
+
+Each `scout_team` player also carries its current official `team_id`,
+`position`, `price`, `selected_by_percent`, `status`, `can_select`, `news`,
+`chance_of_playing_next_round` and `total_points`; predicted values win where
+both have a field. On a frozen squad these details are current, but the picks
+and expected points are the ones made before the deadline.
+
+An open Gameweek's live prediction is reused for five minutes
+(`inference.prediction_cache_ttl_seconds`), so requests do not rerun the
+ensemble. Any change to official availability (status, chance of playing,
+selectability) drops it at once. Every prediction runs inside a request:
+the public squad may be answered with a forecast up to fifteen minutes old
+(`prediction_stale_seconds`) and `refresh_due: true`, and the page then calls
+`POST /api/scout/refresh?gameweek=N`, which predicts in its own request and
+returns `fresh`, `refreshed` or `not-cached`. Other callers predict first, or
+wait for a prediction already under way. After a cold start, the public
+squad may be answered the same way from the open Gameweek's archived
+forecast, if it is under an hour old (`prediction_restore_max_age_seconds`),
+was made by the running models, and availability has not changed since.
 
 ## Historical model training
 
@@ -179,6 +245,9 @@ uv run python -m scripts.collect_official_fpl --gameweek 39
 ```
 
 Official archives are written to `data/official`, the trainer's default input.
+Played rows leave `selected_by_percent` empty because Official FPL exposes only
+current ownership; use `official_selected` with `total_players` from the
+metadata for point-in-time ownership.
 The exact current-season file under `data/external` can be a validated local
 fallback for inference enrichment but is not the default retraining input.
 
@@ -199,3 +268,37 @@ an 80% match rate, and falls back safely when enrichment cannot be applied.
 Permission remains pending; keep attribution and provenance, do not
 redistribute the CSV, and disable the integration if the owner declines. Set
 `FPL_DATA_INFERENCE_ENABLED=false` for an immediate production kill switch.
+
+The running service downloads from FPL Data itself because
+`fpl_data_inference.acknowledge_permission_pending` is true in
+`config/config.yaml`, the same explicit acknowledgement the importer requires.
+`permission_status: granted` also allows downloads. Set
+`FPL_DATA_ACKNOWLEDGE_PERMISSION_PENDING=false` to use only imported local
+files, whatever the permission status; `/api/health` reports the result as
+`remote_downloads_allowed`. One request
+refreshes the dataset while others keep using the previous one.
+
+Runtime refreshes follow the importer's safety rules:
+
+- A download with any fewer rows or players than the dataset in use, an
+  earlier latest gameweek, or lost feature columns is rejected (the importer
+  allows 20% churn; an unattended refresh allows none, except up to 5% for a
+  download that adds a newer gameweek, such as one without a departed player).
+  The current dataset and the file on disk stay in place, and `/api/health`
+  reports `refresh_error`.
+- A failed refresh keeps the dataset already in memory. The local copy is a
+  fallback only when nothing is loaded yet, so an older file never replaces
+  newer data.
+- The CSV and its checksum metadata are committed together; if the metadata
+  cannot be written, the previous CSV is restored. Identical downloads are not
+  rewritten, although outdated provenance metadata is refreshed.
+- Official history shows a gameweek as its fixtures are played, before FPL Data
+  publishes it. Up to `max_gameweek_lag` (default 1) gameweeks of lag are
+  tolerated: covered gameweeks are enriched, newer ones stay official-only and
+  are listed as `unenriched_gameweeks`. A source further behind is `stale`.
+- The match rate is measured over covered rows only. `unmatched_opponents`
+  lists the opponents of unmatched rows, so a club-name mismatch is visible.
+- A configured season that differs from the official season reports
+  `season-mismatch` and is never downloaded or merged. Update
+  `fpl_data_inference.season` when a new season starts. If the official season
+  cannot be read, the check fails closed and reports `season-unverified`.

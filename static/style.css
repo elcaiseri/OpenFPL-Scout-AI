@@ -1,4 +1,5 @@
-/* OpenFPL Scout — 2026/27 matchday system */
+/* OpenFPL Scout AI Team — 2026/27 matchday system */
+
 * {
     box-sizing: border-box;
     margin: 0;
@@ -210,6 +211,7 @@ select {
     font-weight: 800;
     letter-spacing: 0.19em;
     text-transform: uppercase;
+    white-space: nowrap;
 }
 
 .season-chip,
@@ -259,11 +261,18 @@ select {
     text-transform: uppercase;
 }
 
+/* The headline is sized from --hero-size and then capped by its own column
+   (see @supports below), so "GAMEWEEK." always fits on one line. */
+.hero-copy {
+    container-type: inline-size;
+}
+
 .hero-copy h1 {
+    --hero-size: clamp(4rem, 9vw, 7.8rem);
     max-width: 720px;
     margin-top: 12px;
     font-family: var(--font-display);
-    font-size: clamp(4rem, 9vw, 7.8rem);
+    font-size: var(--hero-size);
     font-weight: 900;
     line-height: 0.79;
     letter-spacing: -0.035em;
@@ -302,6 +311,7 @@ select {
     font-size: clamp(1.5rem, 3vw, 2.15rem);
     line-height: 1;
     letter-spacing: -0.05em;
+    white-space: nowrap;
 }
 
 .panel-meta {
@@ -343,10 +353,12 @@ select {
 }
 
 .selector-copy label,
-.section-heading p {
+.section-heading h2 {
     color: var(--paper);
     font-size: 0.95rem;
     font-weight: 800;
+    letter-spacing: 0;
+    text-transform: none;
 }
 
 .selector-copy p,
@@ -413,7 +425,6 @@ select {
 
 .gameweek-option:hover:not(:disabled),
 .gameweek-option:focus-visible {
-    outline: none;
     color: var(--paper);
     background: rgba(255, 255, 255, 0.075);
 }
@@ -652,11 +663,13 @@ select {
     padding-bottom: 42px;
 }
 
-.squad-heading > div > div {
+.squad-heading > div:first-child > div {
     display: grid;
 }
 
 .formation-chip {
+    flex-shrink: 0;
+    white-space: nowrap;
     padding: 8px 12px;
     color: var(--aqua);
     border-color: rgba(57, 241, 255, 0.25);
@@ -766,12 +779,25 @@ select {
     background: var(--plum-600);
 }
 
-.player-card:hover,
 .player-card:focus-visible {
     z-index: 4;
     border-color: var(--lime);
     box-shadow: 0 14px 34px rgba(0, 20, 12, 0.44), 0 0 0 3px rgba(200, 255, 50, 0.22);
     transform: translateY(-6px) scale(1.025);
+}
+
+/* A tap must not leave a card stuck in its lifted hover state. */
+@media (hover: hover) {
+    .player-card:hover {
+        z-index: 4;
+        border-color: var(--lime);
+        box-shadow: 0 14px 34px rgba(0, 20, 12, 0.44), 0 0 0 3px rgba(200, 255, 50, 0.22);
+        transform: translateY(-6px) scale(1.025);
+    }
+}
+
+.player-card:active {
+    transform: scale(0.96);
 }
 
 .player-card.captain {
@@ -785,13 +811,22 @@ select {
 }
 
 .player-name {
+    --name-size: 0.82rem;
     overflow: hidden;
     margin: 2px 0 5px;
-    font-size: 0.82rem;
+    font-size: calc(var(--name-size) * var(--name-fit, 1));
     font-weight: 900;
     letter-spacing: -0.02em;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.player-name.wrapped {
+    display: -webkit-box;
+    line-height: 1.08;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
 }
 
 .team-name {
@@ -801,6 +836,10 @@ select {
     font-weight: 700;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.label-code {
+    display: none;
 }
 
 .fixture {
@@ -893,6 +932,70 @@ select {
     font-weight: 800;
     letter-spacing: 0.04em;
     text-align: center;
+}
+
+.retry-button {
+    min-height: 44px;
+    margin-top: 4px;
+    padding: 12px 22px;
+    cursor: pointer;
+    color: var(--ink-950);
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 900;
+    letter-spacing: 0.02em;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--lime);
+    touch-action: manipulation;
+}
+
+.retry-button:focus-visible {
+    outline: 3px solid var(--paper);
+    outline-offset: 3px;
+}
+
+/* While a squad loads, its status sits over faint cards in formation. */
+.loading.over-placeholders {
+    position: absolute;
+    z-index: 3;
+    inset: 0;
+    min-height: 0;
+    text-shadow: 0 2px 12px rgba(0, 31, 18, 0.8);
+}
+
+.placeholder-line {
+    margin-top: 35px;
+}
+
+.player-card.placeholder {
+    pointer-events: none;
+    border-color: rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.1);
+    box-shadow: none;
+    animation: placeholder-pulse 1.6s ease-in-out infinite;
+}
+
+.player-card.placeholder::before {
+    background: rgba(255, 255, 255, 0.18);
+}
+
+@keyframes placeholder-pulse {
+    50% {
+        opacity: 0.5;
+    }
+}
+
+/* Phone cards size to their content, which a placeholder has none of, so it
+   takes a real card's height there (see the pitch container rules below). */
+@container pitch (max-width: 439px) {
+    .player-card.placeholder {
+        min-height: 80px;
+    }
+
+    .placeholder-line {
+        margin-top: 29px;
+    }
 }
 
 .loading-ball {
@@ -1029,10 +1132,63 @@ select {
     background: rgba(255, 255, 255, 0.025);
 }
 
-.credits::after {
-    content: "  //  Built by @elcaiseri";
+.credits-sep {
+    margin: 0 0.6em;
+}
+
+.credits-author {
     color: var(--lime);
     font-weight: 800;
+    text-decoration: none;
+    text-underline-offset: 3px;
+}
+
+.credits-author:hover,
+.credits-author:focus-visible {
+    text-decoration: underline;
+}
+
+/* The app's own social accounts: a row of 44px pills under the credit line. */
+.credits-social {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 14px;
+}
+
+.credits-social a {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    gap: 8px;
+    padding: 0 16px;
+    color: var(--paper);
+    font-weight: 800;
+    text-decoration: none;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.04);
+    transition: color var(--ease), border-color var(--ease);
+}
+
+.credits-social a:hover,
+.credits-social a:focus-visible {
+    color: var(--lime);
+    border-color: rgba(200, 255, 50, 0.55);
+}
+
+.credits-social svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    fill: currentColor;
+}
+
+.credits-social small {
+    color: var(--muted);
+    font-size: inherit;
+    font-weight: 600;
 }
 
 .fade-in {
@@ -1064,6 +1220,9 @@ select {
 }
 
 .topbar-actions > a {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
     padding: 9px 12px;
     color: var(--muted);
     font-size: 0.68rem;
@@ -1078,7 +1237,6 @@ select {
 .topbar-actions > a:hover,
 .topbar-actions > a:focus-visible {
     color: var(--paper);
-    outline: none;
     background: rgba(255, 255, 255, 0.07);
 }
 
@@ -1089,7 +1247,82 @@ select {
 }
 
 .hero-copy h1 {
-    font-size: clamp(4rem, 8vw, 7.2rem);
+    --hero-size: clamp(4rem, 8vw, 7.2rem);
+}
+
+/* Impact is missing on iOS, Android, Linux and many tablets, where the
+   headline falls back to a wide sans-serif: "GAMEWEEK." then measures about
+   6em and was clipped at every phone width and at some tablet widths. 16% of
+   the column (cqi) keeps it inside with room to spare; where Impact is
+   installed, or the column is wide, the --hero-size above still applies.
+   Browsers without container units keep --hero-size alone. */
+@supports (width: 1cqi) {
+    .hero-copy h1 {
+        font-size: min(var(--hero-size), 16cqi);
+    }
+}
+
+.hero-cta {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    gap: 8px;
+    margin-top: 22px;
+    padding: 11px 18px;
+    color: var(--ink-950);
+    font-size: 0.8rem;
+    font-weight: 900;
+    text-decoration: none;
+    border-radius: var(--radius-sm);
+    background: var(--lime);
+    box-shadow: 0 10px 30px rgba(200, 255, 50, 0.16);
+    transition: transform var(--ease), box-shadow var(--ease);
+}
+
+.hero-cta:hover,
+.hero-cta:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(248, 247, 251, 0.85), 0 14px 34px rgba(200, 255, 50, 0.22);
+    transform: translateY(-2px);
+}
+
+/* The AI picks stay the lime, highlighted action; rating your own team sits
+   beside it as the quieter one. Both labels are set in small, tracked
+   capitals (the markup keeps sentence case for screen readers). With larger
+   text settings the AI picks label wraps rather than pushing its neighbour
+   onto a second row. */
+.hero-ctas {
+    display: flex;
+    align-items: stretch;
+    gap: 10px;
+    margin-top: 22px;
+}
+
+.hero-ctas .hero-cta {
+    min-width: 0;
+    margin-top: 0;
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.hero-cta.secondary {
+    flex: none;
+    color: var(--paper);
+    white-space: nowrap;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, 0.06);
+    box-shadow: none;
+}
+
+.hero-cta.secondary:hover,
+.hero-cta.secondary:focus-visible {
+    border-color: rgba(200, 255, 50, 0.55);
+    box-shadow: 0 0 0 3px rgba(248, 247, 251, 0.85);
+}
+
+.squad-section {
+    scroll-margin-top: 12px;
 }
 
 .hero-proof {
@@ -1151,7 +1384,6 @@ select {
 
 .gameweek-panel .gameweek {
     margin: 18px 0 12px;
-    font-size: clamp(2rem, 4vw, 3rem);
 }
 
 .deadline-block {
@@ -1215,7 +1447,6 @@ select {
 
 .refresh-button:hover:not(:disabled),
 .refresh-button:focus-visible {
-    outline: none;
     box-shadow: 0 10px 30px rgba(200, 255, 50, 0.18);
     transform: translateY(-2px);
 }
@@ -1280,11 +1511,8 @@ select {
 .official-pulse small {
     display: block;
     margin-top: 5px;
-    overflow: hidden;
     color: var(--muted);
     font-size: 0.58rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .stats-section,
@@ -1293,7 +1521,7 @@ select {
     padding: 38px 42px 0;
 }
 
-.section-heading > div > div {
+.section-heading > div:first-child > div {
     display: grid;
 }
 
@@ -1314,7 +1542,7 @@ select {
 }
 
 .stat-primary .stat-topline small {
-    color: rgba(11, 4, 16, 0.55);
+    color: rgba(11, 4, 16, 0.68);
 }
 
 .engine-grid {
@@ -1426,7 +1654,7 @@ select {
 .fdr-1,
 .fdr-2 { color: #07120b; background: var(--lime); }
 .fdr-3 { color: #07120b; background: #d1d6dc; }
-.fdr-4 { background: #d83273; }
+.fdr-4 { background: #c92a69; } /* 4.9:1 with white text */
 .fdr-5 { background: #7d123d; }
 
 .rail-loading {
@@ -1447,6 +1675,7 @@ select {
 
 .squad-tools {
     display: flex;
+    flex-shrink: 0;
     align-items: center;
     gap: 10px;
 }
@@ -1821,6 +2050,199 @@ select {
     line-height: 1.45;
 }
 
+.share-button {
+    display: block;
+    width: fit-content;
+    margin-top: 10px;
+    padding: 7px 12px;
+    color: var(--paper);
+    font: inherit;
+    font-size: 0.66rem;
+    font-weight: 800;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.05);
+    cursor: pointer;
+    transition: border-color var(--ease), background var(--ease);
+}
+
+.share-button:hover,
+.share-button:focus-visible {
+    border-color: var(--lime);
+    background: rgba(200, 255, 50, 0.08);
+}
+
+.rating-transfers-area {
+    padding: 16px 20px;
+    border-top: 1px solid var(--line);
+}
+
+.transfers-toggle-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+}
+
+.transfers-toggle {
+    min-height: 44px;
+    padding: 10px 16px;
+    color: var(--ink-950);
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 900;
+    letter-spacing: 0.02em;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--aqua);
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: opacity var(--ease), background var(--ease);
+}
+
+.transfers-toggle[aria-expanded="true"] {
+    color: var(--aqua);
+    background: rgba(57, 241, 255, 0.1);
+    box-shadow: inset 0 0 0 1px rgba(57, 241, 255, 0.45);
+}
+
+.transfers-toggle:focus-visible {
+    outline: 2px solid var(--paper);
+    outline-offset: 3px;
+}
+
+.transfers-toggle:disabled {
+    color: var(--muted);
+    background: rgba(255, 255, 255, 0.06);
+    box-shadow: inset 0 0 0 1px var(--line);
+    cursor: not-allowed;
+}
+
+.transfers-toggle-note {
+    min-width: 0;
+    color: var(--muted);
+    font-size: 0.64rem;
+    line-height: 1.4;
+}
+
+.rating-transfers {
+    margin-top: 14px;
+}
+
+.rating-transfers-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.rating-transfers-head small {
+    color: var(--muted);
+    font-size: 0.62rem;
+    font-weight: 700;
+}
+
+.insight-label.transfer {
+    color: var(--aqua);
+    background: rgba(57, 241, 255, 0.08);
+}
+
+.transfer-limit {
+    margin-top: 12px;
+    padding: 10px 12px;
+    color: #ffd2e8;
+    font-size: 0.66rem;
+    line-height: 1.45;
+    border: 1px solid rgba(255, 79, 167, 0.3);
+    border-radius: var(--radius-sm);
+    background: rgba(255, 79, 167, 0.07);
+}
+
+.transfer-list {
+    display: grid;
+    gap: 8px;
+    margin-top: 12px;
+    list-style: none;
+}
+
+.transfer-list li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    font-size: 0.72rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.transfer-player {
+    display: grid;
+    min-width: 0;
+    gap: 2px;
+}
+
+.transfer-player small {
+    color: var(--muted);
+    font-size: 0.56rem;
+    font-weight: 900;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.transfer-player.out small {
+    color: #ff8ec5;
+}
+
+.transfer-player.in small {
+    color: var(--lime);
+}
+
+.transfer-player strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.transfer-player span {
+    color: var(--muted);
+    font-size: 0.62rem;
+}
+
+.transfer-arrow {
+    color: var(--muted);
+}
+
+.transfer-gain {
+    color: var(--lime);
+    font-weight: 900;
+    white-space: nowrap;
+}
+
+.transfer-empty {
+    color: #d2c8da;
+    font-size: 0.68rem;
+}
+
+.transfer-note {
+    margin-top: 10px;
+    color: var(--muted);
+    font-size: 0.58rem;
+    line-height: 1.5;
+}
+
+@media (max-width: 560px) {
+    .transfer-list li {
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    }
+
+    .transfer-gain {
+        grid-column: 1 / -1;
+    }
+}
+
 .view-switcher {
     display: inline-flex;
     padding: 3px;
@@ -1830,8 +2252,8 @@ select {
 }
 
 .view-button {
-    min-height: 36px;
-    padding: 7px 10px;
+    min-height: 44px;
+    padding: 7px 12px;
     cursor: pointer;
     color: var(--muted);
     font-size: 0.62rem;
@@ -1857,12 +2279,15 @@ select {
 
 .pitch {
     min-height: 700px;
-    --squad-card-gap: clamp(7px, 1.4vw, 16px);
-    --squad-card-width: 152px;
-    --squad-card-height: 112px;
+    container: pitch / inline-size;
 }
 
+/* Cards size from the pitch itself, not the viewport, so five always fit a
+   line in any layout: (pitch width − four gaps) / 5, capped at 152px. */
 .formation-line {
+    --squad-card-gap: clamp(4px, 1.6cqi, 16px);
+    --squad-card-width: min(152px, calc((100cqi - 4 * var(--squad-card-gap)) / 5));
+    --squad-card-height: 120px;
     gap: var(--squad-card-gap);
 }
 
@@ -1945,7 +2370,185 @@ select {
     place-items: center;
 }
 
+/* A manager's bench sits in its own band below the XI, in substitution
+   order, so it never reads as part of the starting lineup. */
+.pitch-bench {
+    position: relative;
+    z-index: 2;
+    margin-top: 20px;
+    padding: 10px 8px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 18px;
+    background: rgba(0, 24, 14, 0.5);
+}
+
+.pitch-bench .formation-line {
+    margin-bottom: 0;
+}
+
+.formation-bench .player-card:not(.captain):not(.vice) {
+    background: linear-gradient(155deg, rgba(229, 234, 231, 0.96), rgba(204, 214, 208, 0.9));
+}
+
+/* Pitch tiers follow the pitch's own width (container queries), so the same
+   rules hold in the scout view, the team rating view and any future layout. */
+@container pitch (max-width: 619px) {
+    .formation-line {
+        --squad-card-height: 104px;
+    }
+
+    .player-card {
+        padding: 8px 5px 34px;
+    }
+
+    .card-position {
+        display: none;
+    }
+
+    .fixture {
+        margin-top: 3px;
+        margin-bottom: 4px;
+    }
+
+    .card-bottom {
+        right: 5px;
+        bottom: 7px;
+        left: 5px;
+    }
+
+    .card-price {
+        font-size: 0.48rem;
+    }
+
+    .expected-points {
+        min-width: 42px;
+        padding-right: 4px;
+        padding-left: 4px;
+        font-size: 0.65rem;
+    }
+}
+
+/* Phone pitch: each card becomes a compact token. Club and opponent switch
+   to official three-letter codes so the fixture survives at 320px, price
+   moves to the player sheet, and the xPts pill spans the card's foot. */
+@container pitch (max-width: 439px) {
+    .position-label {
+        margin-bottom: 5px;
+        padding: 3px 8px;
+        font-size: 0.48rem;
+    }
+
+    .formation-line {
+        --squad-card-gap: 3px;
+        min-height: 0;
+        align-items: stretch;
+        margin-bottom: 9px;
+    }
+
+    .pitch-bench {
+        margin-top: 12px;
+        padding: 7px 4px 8px;
+        border-radius: 14px;
+    }
+
+    .player-card {
+        display: flex;
+        height: auto;
+        min-height: 0;
+        flex-direction: column;
+        align-items: center;
+        padding: 11px 3px 4px;
+        border-radius: 10px;
+    }
+
+    .player-card::before {
+        right: 24%;
+        left: 24%;
+        height: 2px;
+    }
+
+    .card-price,
+    .label-full {
+        display: none;
+    }
+
+    .label-code {
+        display: inline;
+    }
+
+    .player-name {
+        --name-size: clamp(0.54rem, 2.5vw, 0.66rem);
+        width: 100%;
+        margin: 0 0 2px;
+    }
+
+    .team-name {
+        width: 100%;
+        font-size: 0.48rem;
+    }
+
+    .fixture {
+        width: 100%;
+        gap: 2px;
+        margin: 3px 0 5px;
+        color: #4f4657;
+        font-size: 0.44rem;
+    }
+
+    .fixture .label-code {
+        display: block;
+        min-width: 0;
+    }
+
+    .fixture b {
+        flex-basis: 13px;
+        height: 13px;
+        font-size: 0.5rem;
+        border-radius: 4px;
+    }
+
+    .card-bottom {
+        position: static;
+        width: 100%;
+        margin-top: auto;
+        justify-content: center;
+    }
+
+    .card-bottom .expected-points {
+        flex: 1 1 auto;
+    }
+
+    .expected-points {
+        min-width: 0;
+        padding: 4px 2px;
+        font-size: 0.62rem;
+        border-radius: 7px;
+    }
+
+    .expected-points::after {
+        display: none;
+    }
+
+    .role-badge {
+        top: -8px;
+        right: -4px;
+        width: 19px;
+        height: 19px;
+        font-size: 0.5rem;
+        border-radius: 6px;
+    }
+
+    .card-alert {
+        top: -7px;
+        left: -4px;
+        width: 17px;
+        height: 17px;
+        font-size: 0.5rem;
+    }
+}
+
 .table-shell {
+    container: squad-table / inline-size;
     overflow-x: auto;
     border: 1px solid var(--line);
     border-radius: 20px;
@@ -1980,6 +2583,46 @@ select {
     font-size: 0.72rem;
 }
 
+.sort-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    border: 0;
+    background: none;
+    cursor: pointer;
+}
+
+.sort-button::after {
+    content: "↕";
+    opacity: 0.35;
+}
+
+[aria-sort="ascending"] .sort-button,
+[aria-sort="descending"] .sort-button {
+    color: var(--lime);
+}
+
+[aria-sort="ascending"] .sort-button::after {
+    content: "↑";
+    opacity: 1;
+}
+
+[aria-sort="descending"] .sort-button::after {
+    content: "↓";
+    opacity: 1;
+}
+
+.sort-button:focus-visible {
+    outline: 2px solid var(--lime);
+    outline-offset: 3px;
+    border-radius: 3px;
+}
+
 .squad-table tbody tr:last-child td {
     border-bottom: 0;
 }
@@ -1993,6 +2636,11 @@ select {
 .squad-row:hover,
 .squad-row:focus-visible {
     background: rgba(200, 255, 50, 0.055);
+}
+
+/* Inside the table frame an outer ring would be clipped at its edges. */
+.squad-row:focus-visible {
+    outline-offset: -3px;
 }
 
 .table-player {
@@ -2071,6 +2719,81 @@ select {
 .status-pill.doubtful i { background: #ffc83d; }
 .status-pill.unavailable i { background: var(--pink); }
 .table-xpts { color: var(--lime); font-size: 0.9rem; }
+.table-role.bench { color: var(--paper); background: rgba(255, 255, 255, 0.16); }
+.table-flag { font-weight: 900; }
+.table-flag.doubtful { color: #ffc83d; }
+.table-flag.unavailable { color: var(--pink); }
+
+/* The list fits its frame instead of scrolling sideways past xPts, the
+   number that matters. Below the full table's 810px, position and any
+   availability flag move under the name; on a phone it drops to player,
+   fixture and xPts, with price and ownership one tap away in the sheet. */
+@container squad-table (max-width: 809px) {
+    .squad-table {
+        min-width: 0;
+    }
+
+    .squad-table th:nth-child(2),
+    .squad-table td:nth-child(2),
+    .squad-table th:nth-child(6),
+    .squad-table td:nth-child(6) {
+        display: none;
+    }
+
+    .table-player .label-full {
+        display: none;
+    }
+
+    .table-player .label-code {
+        display: inline;
+    }
+}
+
+@container squad-table (max-width: 599px) {
+    .squad-table th:nth-child(4),
+    .squad-table td:nth-child(4),
+    .squad-table th:nth-child(5),
+    .squad-table td:nth-child(5) {
+        display: none;
+    }
+
+    .squad-table th,
+    .squad-table td {
+        padding: 12px 10px;
+    }
+
+    .squad-table th:first-child,
+    .squad-table td:first-child {
+        padding-left: 14px;
+    }
+
+    .squad-table th:last-child,
+    .squad-table td:last-child {
+        padding-right: 14px;
+        text-align: right;
+    }
+
+    .squad-table td:nth-child(3) {
+        white-space: nowrap;
+    }
+
+    .squad-table .label-full {
+        display: none;
+    }
+
+    .squad-table .label-code {
+        display: inline;
+    }
+
+    .table-player {
+        gap: 9px;
+    }
+
+    .table-rank {
+        flex-basis: 26px;
+        height: 26px;
+    }
+}
 
 .dialog-heading {
     display: flex;
@@ -2175,19 +2898,6 @@ select {
     .pitch {
         min-height: 620px;
         padding: 28px 20px;
-        --squad-card-gap: 7px;
-        --squad-card-width: min(124px, calc(20% - 5.6px));
-        --squad-card-height: 112px;
-    }
-
-    .formation-line {
-        min-height: var(--squad-card-height);
-        gap: var(--squad-card-gap);
-    }
-
-    .player-card {
-        padding-right: 7px;
-        padding-left: 7px;
     }
 
     .hero-grid {
@@ -2224,22 +2934,6 @@ select {
     .engine-card {
         grid-column: span 2;
     }
-
-    .squad-table th:first-child,
-    .squad-table td:first-child {
-        position: sticky;
-        left: 0;
-    }
-
-    .squad-table th:first-child {
-        z-index: 3;
-        background: #160b1e;
-    }
-
-    .squad-table td:first-child {
-        z-index: 2;
-        background: #120818;
-    }
 }
 
 /* Small tablet */
@@ -2253,7 +2947,7 @@ select {
     }
 
     .hero-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
         gap: 26px;
     }
 
@@ -2276,41 +2970,6 @@ select {
         justify-content: flex-end;
     }
 
-    .pitch {
-        --squad-card-gap: 3px;
-        --squad-card-width: calc(20% - 2.4px);
-        --squad-card-height: 104px;
-    }
-
-    .player-card {
-        padding: 8px 5px 34px;
-    }
-
-    .card-position {
-        display: none;
-    }
-
-    .fixture {
-        margin-top: 3px;
-        margin-bottom: 4px;
-    }
-
-    .card-bottom {
-        right: 5px;
-        bottom: 7px;
-        left: 5px;
-    }
-
-    .card-price {
-        font-size: 0.48rem;
-    }
-
-    .expected-points {
-        min-width: 42px;
-        padding-right: 4px;
-        padding-left: 4px;
-        font-size: 0.65rem;
-    }
 }
 
 /* Mobile */
@@ -2356,13 +3015,13 @@ select {
     }
 
     .hero-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
         gap: 24px;
         margin-top: 48px;
     }
 
     .hero-copy h1 {
-        font-size: clamp(3.65rem, 19vw, 5.3rem);
+        --hero-size: clamp(3.65rem, 19vw, 5.3rem);
     }
 
     .hero-description {
@@ -2488,14 +3147,34 @@ select {
     }
 
     .squad-mode-picker {
-        grid-template-columns: 1fr;
         gap: 7px;
         margin-bottom: 14px;
     }
 
     .squad-mode-button {
-        min-height: 70px;
-        padding: 12px 13px;
+        grid-template-columns: auto minmax(0, 1fr);
+        min-height: 54px;
+        gap: 9px;
+        padding: 10px 11px;
+        border-radius: 14px;
+    }
+
+    .squad-mode-button small,
+    .mode-arrow {
+        display: none;
+    }
+
+    .mode-number {
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+    }
+
+    /* The squad is the product: on a phone, decorative proof chips and the
+       engine card give way so the pitch starts sooner. */
+    .hero-proof,
+    .engine-card {
+        display: none;
     }
 
     .team-rating-form {
@@ -2551,13 +3230,14 @@ select {
     }
 
     .squad-heading {
+        flex-wrap: wrap;
         align-items: flex-start;
         gap: 14px;
     }
 
     .squad-tools {
-        flex-direction: column;
-        align-items: flex-end;
+        width: 100%;
+        justify-content: space-between;
     }
 
     .formation-chip {
@@ -2565,13 +3245,15 @@ select {
         font-size: 0.56rem;
     }
 
+    /* Every pixel goes to the cards: the pitch runs edge to edge on phones. */
     .pitch {
-        min-height: 555px;
-        padding: 25px 8px;
-        border-radius: 20px;
-        --squad-card-gap: 3px;
-        --squad-card-width: calc(20% - 2.4px);
-        --squad-card-height: clamp(86px, 24vw, 100px);
+        min-height: 0;
+        margin-right: -17px;
+        margin-left: -17px;
+        padding: 22px 6px 18px;
+        border-right: 0;
+        border-left: 0;
+        border-radius: 0;
         background:
             linear-gradient(rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.04)) 50% 50% / 100% 2px no-repeat,
             radial-gradient(circle at 50% 50%, transparent 0 47px, rgba(255, 255, 255, 0.22) 48px 49px, transparent 50px),
@@ -2579,77 +3261,12 @@ select {
     }
 
     .pitch::before {
-        inset: 9px;
+        inset: 8px;
     }
 
-    .position-label {
-        margin-bottom: 5px;
-        padding: 4px 8px;
-        font-size: 0.48rem;
-    }
-
-    .formation-line {
-        min-height: var(--squad-card-height);
-        gap: var(--squad-card-gap);
-        margin-bottom: 10px;
-    }
-
-    .player-card {
-        flex-basis: var(--squad-card-width);
-        width: var(--squad-card-width);
-        min-width: var(--squad-card-width);
-        max-width: var(--squad-card-width);
-        height: var(--squad-card-height);
-        min-height: var(--squad-card-height);
-        padding: 8px 4px 31px;
-        border-radius: 11px;
-    }
-
-    .card-position,
-    .card-price {
-        display: none;
-    }
-
-    .player-name {
-        margin-bottom: 3px;
-        font-size: clamp(0.54rem, 2.5vw, 0.66rem);
-    }
-
-    .team-name {
-        font-size: 0.48rem;
-    }
-
-    .fixture {
-        gap: 2px;
-        margin: 4px 0 6px;
-        font-size: 0.44rem;
-    }
-
-    .expected-points {
-        min-width: 38px;
-        padding: 4px 5px;
-        font-size: 0.62rem;
-        border-radius: 7px;
-    }
-
-    .expected-points::after {
-        display: none;
-    }
-
-    .card-bottom {
-        right: 4px;
-        bottom: 6px;
-        left: 4px;
-        justify-content: center;
-    }
-
-    .role-badge {
-        top: -7px;
-        right: -4px;
-        width: 20px;
-        height: 20px;
-        font-size: 0.5rem;
-        border-radius: 6px;
+    .pitch::after {
+        width: 96px;
+        height: 40px;
     }
 
     .loading,
@@ -2675,10 +3292,79 @@ select {
     }
 }
 
+/* Phones: the squad sat almost two screens below the fold. The deadline panel
+   already gives the deadline, so the official-data row drops its own copy and
+   shows fixtures, status and last update in one line; the hero, team-news
+   note and summary cards tighten. Section order is unchanged. */
+@media (max-width: 560px) {
+    .hero-grid {
+        gap: 18px;
+        margin-top: 30px;
+    }
+
+    .gameweek-panel {
+        min-height: 0;
+    }
+
+    .official-pulse {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .official-pulse article:first-child {
+        display: none;
+    }
+
+    .official-pulse article,
+    .official-pulse article:nth-child(-n + 2) {
+        padding: 12px 10px;
+        border-right: 1px solid var(--line);
+        border-bottom: 0;
+    }
+
+    .official-pulse article:last-child {
+        border-right: 0;
+    }
+
+    .official-pulse strong {
+        margin-top: 6px;
+        font-size: 0.82rem;
+    }
+
+    .official-pulse small {
+        display: none;
+    }
+
+    .disclaimer {
+        padding: 10px 12px;
+        font-size: 0.7rem;
+    }
+
+    .stat-card {
+        min-height: 0;
+        padding: 12px 14px;
+    }
+
+    .stat-value {
+        margin-top: 14px;
+        font-size: 1.9rem;
+    }
+
+    .stat-value.stat-name {
+        font-size: 1rem;
+    }
+}
+
 @media (max-width: 370px) {
     .season-chip {
         max-width: 105px;
         line-height: 1.2;
+    }
+
+    /* Keeps both hero labels on one line down to 320px. */
+    .hero-ctas .hero-cta {
+        padding-right: 12px;
+        padding-left: 12px;
+        letter-spacing: 0.06em;
     }
 
     .stats-grid {
@@ -2693,11 +3379,6 @@ select {
         margin-top: 13px;
     }
 
-    .player-card {
-        padding-right: 2px;
-        padding-left: 2px;
-    }
-
     .refresh-button {
         width: 44px;
         min-width: 44px;
@@ -2706,15 +3387,6 @@ select {
 
     .refresh-button span {
         display: none;
-    }
-
-    .team-name,
-    .fixture span {
-        display: none;
-    }
-
-    .fixture {
-        justify-content: center;
     }
 }
 
@@ -2793,6 +3465,10 @@ select {
 }
 
 .report-button {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
     padding: 11px 18px;
     color: var(--paper);
     font-size: 0.7rem;
@@ -2808,7 +3484,6 @@ select {
 
 .report-button:hover,
 .report-button:focus-visible {
-    outline: none;
     border-color: rgba(200, 255, 50, 0.4);
     background: rgba(255, 255, 255, 0.09);
 }
@@ -2855,8 +3530,11 @@ select {
     line-height: 1;
 }
 
-.report-stats small {
+.report-stats .report-stat-note {
+    margin: 0;
     color: var(--muted);
+    font-weight: 400;
+    font-variant-numeric: normal;
     font-size: 0.63rem;
     line-height: 1.4;
 }
@@ -2933,4 +3611,117 @@ select {
     .report-oss {
         padding: 20px 18px;
     }
+}
+
+/* FAQ -------------------------------------------------------------------- */
+
+.faq-section {
+    padding: 38px 42px 38px;
+}
+
+.faq-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 12px;
+}
+
+.faq-item {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: rgba(255, 255, 255, 0.03);
+    transition: border-color 180ms ease, background 180ms ease;
+}
+
+.faq-item:hover,
+.faq-item[open] {
+    border-color: rgba(200, 255, 50, 0.24);
+    background: rgba(200, 255, 50, 0.04);
+}
+
+/* The padding lives on the summary, so the whole card header is the
+   tap target rather than only the question's line of text. */
+.faq-item summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 16px 20px;
+    border-radius: var(--radius-md);
+    color: var(--paper);
+    font-size: 0.85rem;
+    font-weight: 800;
+    line-height: 1.4;
+    cursor: pointer;
+    list-style: none;
+}
+
+.faq-item summary::-webkit-details-marker {
+    display: none;
+}
+
+/* The marker is drawn as a lime plus that rotates into a minus when open. */
+.faq-item summary::after {
+    content: "+";
+    flex: none;
+    display: grid;
+    width: 22px;
+    height: 22px;
+    color: var(--lime);
+    font-size: 0.95rem;
+    font-weight: 900;
+    border: 1px solid rgba(200, 255, 50, 0.24);
+    border-radius: 7px;
+    background: rgba(200, 255, 50, 0.05);
+    place-items: center;
+    transition: transform 220ms ease;
+}
+
+.faq-item[open] summary::after {
+    content: "−";
+    transform: rotate(180deg);
+}
+
+.faq-item[open] summary {
+    padding-bottom: 10px;
+}
+
+.faq-item p {
+    padding: 0 20px 16px;
+    color: var(--muted);
+    font-size: 0.79rem;
+    line-height: 1.62;
+    text-wrap: pretty;
+}
+
+@media (max-width: 900px) {
+    .faq-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 680px) {
+    .faq-section {
+        padding: 28px 18px 28px;
+    }
+
+    .faq-item summary {
+        padding: 14px 16px;
+    }
+
+    .faq-item[open] summary {
+        padding-bottom: 10px;
+    }
+
+    .faq-item p {
+        padding: 0 16px 14px;
+    }
+}
+
+/* Keyboard focus is always visible: a lime ring just outside the control.
+   It sits last so base rules that clear the outline cannot hide it; the
+   hero link and retry button draw their own rings. */
+:focus-visible {
+    outline: 2px solid var(--lime);
+    outline-offset: 3px;
 }

@@ -4,9 +4,10 @@ import numpy as np
 import pandas as pd
 
 from src.features import (
+    CATEGORICAL_FEATURES,
+    HISTORY_FEATURES,
     MODEL_FEATURES,
     add_rolling_history,
-    estimate_fixture_difficulty,
     ensure_feature_columns,
     normalize_fpl_columns,
     prepare_recent_player_features,
@@ -14,12 +15,16 @@ from src.features import (
 
 
 class FeaturePreparationTests(unittest.TestCase):
-    def test_model_contract_uses_form_instead_of_player_identity(self):
-        self.assertNotIn("web_name", MODEL_FEATURES)
-        self.assertIn("points_mean_3", MODEL_FEATURES)
-        self.assertIn("points_mean_10", MODEL_FEATURES)
-        self.assertIn("start_probability_5", MODEL_FEATURES)
-        self.assertIn("fixture_difficulty", MODEL_FEATURES)
+    def test_model_contract_matches_the_deployed_trainer(self):
+        # The v5 models were trained on fixture context plus rolling history;
+        # the experimental form and fixture-difficulty features were removed.
+        self.assertEqual(
+            MODEL_FEATURES, [*CATEGORICAL_FEATURES, "gameweek", *HISTORY_FEATURES]
+        )
+        self.assertEqual(len(MODEL_FEATURES), len(set(MODEL_FEATURES)))
+        self.assertIn("opponent_team_name", MODEL_FEATURES)
+        self.assertIn("was_home", MODEL_FEATURES)
+        self.assertNotIn("fixture_difficulty", MODEL_FEATURES)
 
     def test_normalizes_legacy_stats_and_team_names(self):
         source = pd.DataFrame(
@@ -40,6 +45,21 @@ class FeaturePreparationTests(unittest.TestCase):
         self.assertEqual(result.loc[0, "team_name"], "Manchester United")
         self.assertEqual(result.loc[0, "opponent_team_name"], "Tottenham")
         self.assertNotIn("shots", result.columns)
+
+    def test_official_promoted_team_names_use_the_training_labels(self):
+        source = pd.DataFrame(
+            {
+                "team_name": ["Coventry City", "Hull City", "Ipswich Town"],
+                "opponent_team_name": ["Hull City", "Ipswich Town", "Coventry"],
+            }
+        )
+
+        result = normalize_fpl_columns(source)
+
+        self.assertEqual(result["team_name"].tolist(), ["Coventry", "Hull", "Ipswich"])
+        self.assertEqual(
+            result["opponent_team_name"].tolist(), ["Hull", "Ipswich", "Coventry"]
+        )
 
     def test_rolling_history_never_uses_current_match(self):
         source = pd.DataFrame(
@@ -74,13 +94,33 @@ class FeaturePreparationTests(unittest.TestCase):
 
         self.assertEqual(double_gameweek.tolist(), [1.0, 1.0])
 
-    def test_temporal_features_only_use_prior_matches(self):
+    def test_rolling_history_keeps_each_player_when_ids_are_new_in_a_season(self):
+        # Player 2 first appears in season 2027, after player 3 has appeared,
+        # so pandas returns that group out of row order.
+        source = pd.DataFrame(
+            {
+                "_season": [2026, 2026, 2026, 2026, 2027, 2027, 2027, 2027, 2027, 2027],
+                "id": [1, 1, 3, 3, 1, 1, 2, 2, 3, 3],
+                "gameweek": [1, 2, 1, 2, 1, 2, 1, 2, 1, 2],
+                "minutes": [10, 20, 30, 40, 1, 2, 50, 60, 70, 80],
+            }
+        )
+
+        result = add_rolling_history(source, window=2).set_index(
+            ["_season", "id", "gameweek"]
+        )
+
+        self.assertEqual(result.loc[(2027, 2, 2), "minutes"], 50.0)
+        self.assertEqual(result.loc[(2027, 3, 2), "minutes"], 70.0)
+        self.assertEqual(result.loc[(2027, 1, 2), "minutes"], 1.0)
+        self.assertEqual(result.loc[(2026, 3, 2), "minutes"], 30.0)
+
+    def test_rolling_history_features_only_use_prior_matches(self):
         source = pd.DataFrame(
             {
                 "_season": [2026, 2026, 2026],
                 "id": [10, 10, 10],
                 "gameweek": [1, 2, 3],
-                "total_points": [1, 3, 100],
                 "minutes": [90, 30, 90],
                 "expected_goal_involvements": [0.1, 0.3, 9.0],
                 "expected_points": [2.0, 4.0, 20.0],
@@ -90,27 +130,9 @@ class FeaturePreparationTests(unittest.TestCase):
         result = add_rolling_history(source, window=5)
         gameweek_three = result.loc[result.gameweek == 3].iloc[0]
 
-        self.assertEqual(gameweek_three["points_last"], 3.0)
-        self.assertEqual(gameweek_three["points_mean_3"], 2.0)
-        self.assertEqual(gameweek_three["points_mean_10"], 2.0)
-        self.assertEqual(gameweek_three["points_std_5"], 1.0)
-        self.assertEqual(gameweek_three["points_trend_3_10"], 0.0)
-        self.assertEqual(gameweek_three["appearance_probability_5"], 1.0)
-        self.assertEqual(gameweek_three["start_probability_5"], 0.5)
-
-    def test_fixture_difficulty_uses_only_prior_team_form(self):
-        source = pd.DataFrame(
-            {
-                "team_name": ["Arsenal", "Chelsea", "Arsenal", "Chelsea"],
-                "gameweek": [1, 1, 2, 2],
-                "total_points": [10, 1, 8, 2],
-            }
-        )
-
-        result = estimate_fixture_difficulty(source, gameweek=3)
-
-        self.assertEqual(result["Arsenal"], 5.0)
-        self.assertEqual(result["Chelsea"], 3.0)
+        self.assertEqual(gameweek_three["minutes"], 60.0)
+        self.assertAlmostEqual(gameweek_three["expected_goal_involvements"], 0.2)
+        self.assertEqual(gameweek_three["expected_points"], 3.0)
 
     def test_model_contract_adds_and_orders_missing_features(self):
         result = ensure_feature_columns(pd.DataFrame({"gameweek": [1]}))
@@ -137,7 +159,6 @@ class FeaturePreparationTests(unittest.TestCase):
 
         self.assertEqual(result.id.tolist(), [1, 2])
         self.assertEqual(result.loc[result.id == 1, "goals"].iloc[0], 2.0)
-        self.assertEqual(result.loc[result.id == 1, "points_last"].iloc[0], 3.0)
         self.assertEqual(result.loc[result.id == 1, "gameweek"].iloc[0], 3)
         self.assertEqual(
             result.loc[result.id == 1, "team_name"].iloc[0], "Manchester United"

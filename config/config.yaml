@@ -55,11 +55,28 @@ target_column:
 
 # Runtime inference behavior
 inference:
-  history_window: 5
+  # mean, median, or mean_minus_std_over_n (population std / successful model count)
+  ensemble_method: mean
+  # model uses models.<name>.weight (default 1); equal gives every model one vote.
+  ensemble_weighting: equal
+  # Must match models/training_metadata.json dataset.history_window: the models
+  # were trained on prior-match means over this many matches.
+  history_window: 3
   minimum_successful_models: 3
   cache_fixtures: true
+  fixture_cache_ttl_seconds: 300
   clip_min: 0.0
   max_players_per_team: 3
+  # An open gameweek's live prediction is reused for this long (0 disables),
+  # unless official availability (injuries, suspensions) changes sooner.
+  prediction_cache_ttl_seconds: 300
+  # Up to this age, the web page may get an older one at once; it then asks
+  # for POST /api/scout/refresh, where the new prediction runs. Other callers
+  # predict first.
+  prediction_stale_seconds: 900
+  # After a cold start, the web page may get the open gameweek's archived
+  # forecast the same way, if it is at most this old (0 disables).
+  prediction_restore_max_age_seconds: 3600
   cold_start:
     enabled: true
 
@@ -77,37 +94,58 @@ fpl_data_inference:
   start_gameweek: 2
   season: "2026_27"
   local_path: "data/external/fpl-data-stats-2027.csv"
-  runtime_cache_path: "/tmp/openfpl/fpl-data-stats-2027.csv"
+  runtime_cache_path: "data/external/fpl-data-stats-2027.csv"
   refresh_ttl_seconds: 21600
   minimum_match_ratio: 0.8
+  # FPL Data publishes a gameweek after it appears in official history. Within
+  # this lag the newest gameweek stays official-only; beyond it, no enrichment.
+  max_gameweek_lag: 1
   timeout_seconds: 60
   permission_status: "pending"
+  # The owner accepts the pending permission, so the service downloads FPL
+  # Data itself. Set FPL_DATA_ACKNOWLEDGE_PERMISSION_PENDING=false to use only
+  # files imported with the guarded CLI, whatever the permission status.
+  acknowledge_permission_pending: true
 
-# Model Information
+# Durable artifacts for future training. In Cloud Run, the data root must be a
+# writable bucket volume. Set OPENFPL_DATA_ROOT=/data for a /data mount.
+data_archive:
+  enabled: true
+  root_path: "data/archive"
+  season: "auto"
+  # Serving frozen forecasts still archives official results this often.
+  results_interval_seconds: 300
+
+# Full-data refits on 3-match features (93,937 rows through GW11) from training run
+# 2026-11-29-history-window-3. The weights were calibrated on its GW2-11 rolling
+# predictions and apply only with inference.ensemble_weighting: model.
 models:
   linear_regression:
-    version: "v5.0"
-    last_trained: "August 14, 2026"
+    version: "2026-11-29-history-window-3"
+    last_trained: "November 29, 2026"
     path: "models/linear_regression_reg.pkl"
     year: 2026-2027
+    weight: 0.010000
 
   xgboost:
-    version: "v5.0"
-    last_trained: "August 14, 2026"
+    version: "2026-11-29-history-window-3"
+    last_trained: "November 29, 2026"
     path: "models/xgboost_reg.pkl"
     year: 2026-2027
+    weight: 0.650581
 
   catboost:
-    version: "v5.0"
-    last_trained: "August 14, 2026"
+    version: "2026-11-29-history-window-3"
+    last_trained: "November 29, 2026"
     path: "models/catboost_reg.pkl"
     year: 2026-2027
+    weight: 0.302063
 
   mlp:
-    version: "v1.0"
-    last_trained: "August 14, 2026"
+    version: "2026-11-29-history-window-3"
+    last_trained: "November 29, 2026"
     path: "models/mlp_reg.pkl"
     year: 2026-2027
+    weight: 0.037356
 
-
-version: "6.0.0"
+version: "6.5.0"

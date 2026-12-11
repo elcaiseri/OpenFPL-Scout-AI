@@ -1,11 +1,14 @@
+import os
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 
 from src.features import MODEL_FEATURES
-from src.scout import FPLScout, InferenceError
+from src.scout import FPLScout, InferenceError, _mounted_data_path
+from src.utils import load_config
 
 
 class ConstantModel:
@@ -31,9 +34,34 @@ class RecordingModel(ConstantModel):
         return super().predict(features)
 
 
+class GoalsModel(ConstantModel):
+    """Predict one point plus recent goals, so form drives the ranking."""
+
+    def predict(self, features):
+        return 1.0 + features["goals"].fillna(0).to_numpy()
+
+
+class VenueModel(ConstantModel):
+    """Predict three points at home and one away."""
+
+    def predict(self, features):
+        self.features = features.copy()
+        return np.where(features["was_home"].astype(bool), 3.0, 1.0)
+
+
+def every_club_plays_once(gameweek, mapping):
+    return {
+        f"Club {club}": {"opponent_team_name": "Chelsea", "was_home": True}
+        for club in range(7)
+    }
+
+
 class FakeOfficialClient:
     def next_gameweek(self):
         return 2
+
+    def bootstrap(self):
+        return {"events": [{"id": 1, "deadline_time": "2026-08-15T10:00:00Z"}]}
 
     def player_history(self, gameweek):
         history = player_history()
@@ -92,6 +120,51 @@ def player_history():
     return pd.DataFrame(rows)
 
 
+class NextSeasonOfficialClient(FakeOfficialClient):
+    """Official FPL has rolled over to 2027-28."""
+
+    def bootstrap(self):
+        return {"events": [{"id": 1, "deadline_time": "2027-08-14T10:00:00Z"}]}
+
+
+class UnreachableSeasonOfficialClient(FakeOfficialClient):
+    """History loads (from cache), but the season lookup fails."""
+
+    def bootstrap(self):
+        raise ConnectionError("bootstrap-static timed out")
+
+
+class SeasonlessOfficialClient(FakeOfficialClient):
+    """A client that cannot report the official season at all."""
+
+    bootstrap = None
+
+
+
+def league_history():
+    """Two played gameweeks for seven full clubs (15 players each)."""
+    rows = []
+    player_id = 1
+    for club in range(7):
+        for position, count in {1: 2, 2: 5, 3: 5, 4: 3}.items():
+            for _ in range(count):
+                for gameweek in (1, 2):
+                    rows.append(
+                        {
+                            "id": player_id,
+                            "element_type": position,
+                            "web_name": f"Player {player_id}",
+                            "team_name": f"Club {club}",
+                            "opponent_team_name": "Chelsea",
+                            "was_home": True,
+                            "gameweek": gameweek,
+                            "goals": 1.0,
+                        }
+                    )
+                player_id += 1
+    return pd.DataFrame(rows)
+
+
 def scout_config(minimum=3):
     return {
         "categorical_columns": [
@@ -106,6 +179,8 @@ def scout_config(minimum=3):
         "team_name_mapping": {},
         "gw_team_name_mapping": {},
         "inference": {
+            "ensemble_method": "mean_minus_std_over_n",
+            "ensemble_weighting": "model",
             "history_window": 5,
             "minimum_successful_models": minimum,
             "clip_min": 0.0,
@@ -145,6 +220,32 @@ class ScoutInferenceTests(unittest.TestCase):
 
         self.fixtures = fixtures
 
+    def test_data_root_environment_relocates_relative_data_paths(self):
+        with patch.dict("os.environ", {"OPENFPL_DATA_ROOT": "/data"}, clear=False):
+            result = _mounted_data_path("data/external/source.csv")
+
+        self.assertEqual(result, Path("/data/external/source.csv"))
+
+    def test_shipped_and_omitted_ensemble_settings(self):
+        shipped = load_config(Path(__file__).resolve().parents[1] / "config/config.yaml")
+        # The model predicting 8 has one of four equal votes in both cases.
+        cases = (
+            ("shipped", shipped["inference"], "equal", 2.0),
+            ("omitted", {}, "equal", 2.0),
+        )
+        for source, inference, weighting, expected_points in cases:
+            with self.subTest(source=source):
+                config = scout_config()
+                config["inference"] = inference
+                scout = FPLScout(
+                    config,
+                    model_loader=lambda path: ConstantModel(8 if path == "three.pkl" else 0),
+                )
+                points, diagnostics = scout._predict_ensemble(pd.DataFrame(index=[0]))
+                np.testing.assert_allclose(points, [expected_points])
+                self.assertEqual(diagnostics["ensemble_method"], "mean")
+                self.assertEqual(diagnostics["ensemble_weighting"], weighting)
+
     def test_weighted_ensemble_preserves_output_contract_and_caches_fixtures(self):
         models = {
             "one.pkl": ConstantModel(1),
@@ -162,13 +263,85 @@ class ScoutInferenceTests(unittest.TestCase):
         second = scout.predict_players(player_history(), gameweek=3)
 
         self.assertEqual(len(first), 20)
-        self.assertTrue(np.allclose(first.expected_points, 2.6))
+        spread = np.std([1, 2, 3, 3, 4])
+        self.assertTrue(np.allclose(first.expected_points, 2.6 - spread / 4))
+        self.assertAlmostEqual(first.attrs["inference"]["mean_model_spread"], spread)
         self.assertEqual(first.attrs["gameweek"], 3)
         self.assertEqual(first.attrs["inference"]["failed_models"], {})
-        expected_columns = scout_config()["categorical_columns"] + ["expected_points"]
+        expected_columns = scout_config()["categorical_columns"] + [
+            "expected_points",
+            "fixture_count",
+            "availability_factor",
+        ]
         self.assertEqual(list(first.columns), expected_columns)
         self.assertEqual(self.fixture_calls, 1)
         self.assertTrue(first.equals(second))
+
+    def test_disagreement_only_discounts_the_fixture_where_models_differ(self):
+        scout = FPLScout(
+            scout_config(),
+            fixture_provider=self.fixtures,
+            model_loader=lambda path: (
+                VenueModel() if path in {"one.pkl", "two.pkl"} else ConstantModel(1)
+            ),
+        )
+
+        points, _ = scout._predict_ensemble(pd.DataFrame({"was_home": [True, False]}))
+
+        spread = np.std([3, 3, 1, 1, 1])
+        np.testing.assert_allclose(points, [1.8 - spread / 4, 1.0])
+
+    def test_all_ensemble_methods_with_model_and_equal_weights(self):
+        models = {
+            "one.pkl": ConstantModel(6),
+            "two.pkl": ConstantModel(0),
+            "three.pkl": VenueModel(),
+            "four.pkl": ConstantModel(2),
+        }
+        fixtures = pd.DataFrame({"was_home": [True, False]})
+        # Model three has twice the weight. Repeating its row gives an
+        # independent reference for the weighted statistics.
+        for weighting, venue_votes in (("model", 2), ("equal", 1)):
+            votes = np.array([[6, 6], [0, 0], [2, 2]] + [[3, 1]] * venue_votes)
+            mean = votes.mean(axis=0)
+            expected = {
+                "mean": mean,
+                "median": np.median(votes, axis=0),
+                "mean_minus_std_over_n": mean - votes.std(axis=0) / len(models),
+            }
+            for method, points in expected.items():
+                with self.subTest(weighting=weighting, method=method):
+                    config = scout_config()
+                    config["inference"].update(
+                        ensemble_method=method, ensemble_weighting=weighting
+                    )
+                    scout = FPLScout(config, model_loader=models.__getitem__)
+                    actual, diagnostics = scout._predict_ensemble(fixtures)
+                    np.testing.assert_allclose(actual, points)
+                    self.assertEqual(diagnostics["ensemble_method"], method)
+                    self.assertEqual(diagnostics["ensemble_weighting"], weighting)
+                    self.assertEqual(diagnostics["weights"]["three"], venue_votes)
+
+    def test_weighted_median_splits_exactly_half_the_surviving_weight(self):
+        config = scout_config()
+        config["inference"]["ensemble_method"] = "median"
+        models = {
+            "one.pkl": ConstantModel(1),
+            "two.pkl": ConstantModel(3),
+            "three.pkl": ConstantModel(9),
+            "four.pkl": ConstantModel(error="broken"),
+        }
+        scout = FPLScout(config, model_loader=models.__getitem__)
+        points, _ = scout._predict_ensemble(pd.DataFrame(index=[0]))
+        np.testing.assert_allclose(points, [6])
+
+    def test_invalid_ensemble_config_is_rejected(self):
+        for key in ("ensemble_method", "ensemble_weighting"):
+            with self.subTest(key=key):
+                config = scout_config()
+                config["inference"][key] = "unknown"
+                with self.assertRaisesRegex(ValueError, key):
+                    FPLScout(config)
 
     def test_logs_model_feature_names_and_live_coverage(self):
         scout = FPLScout(
@@ -207,7 +380,8 @@ class ScoutInferenceTests(unittest.TestCase):
 
         result = scout.predict_players(player_history(), gameweek=3)
 
-        self.assertTrue(np.allclose(result.expected_points, 7 / 3))
+        expected = 7 / 3 - np.std([1, 2, 4]) / 3
+        self.assertTrue(np.allclose(result.expected_points, expected))
         self.assertEqual(
             result.attrs["inference"]["failed_models"], {"three": "broken"}
         )
@@ -255,15 +429,16 @@ class ScoutInferenceTests(unittest.TestCase):
                 model_loader=lambda path: WrongContractModel(),
             )
 
-    def test_clips_negative_ensemble_predictions(self):
+    def test_clips_after_the_spread_discount(self):
         scout = FPLScout(
             scout_config(),
             fixture_provider=self.fixtures,
-            model_loader=lambda path: ConstantModel(-2),
+            model_loader=lambda path: ConstantModel(-3.75 if path == "four.pkl" else 1),
         )
 
         result = scout.predict_players(player_history(), gameweek=3)
 
+        # The weighted mean is 0.05 before the discount takes it below zero.
         self.assertTrue((result.expected_points == 0).all())
 
     def test_gameweek_one_uses_ownership_when_no_preseason_history_exists(self):
@@ -347,6 +522,142 @@ class ScoutInferenceTests(unittest.TestCase):
                 self.assertGreater(team["now_cost"].sum(), 100.0)
                 self.assertLessEqual(team["team_name"].value_counts().max(), 3)
 
+    def test_unavailable_players_are_scaled_and_never_selected(self):
+        history = league_history()
+        # Players 11 and 12 are Club 0 midfielders with the best recent form.
+        history.loc[history["id"] == 12, "goals"] = 5.0
+        history.loc[history["id"] == 11, "goals"] = 4.0
+        availability = pd.DataFrame(
+            {
+                "id": [11, 12],
+                "status": ["d", "i"],
+                "chance_of_playing_next_round": [50, 0],
+                "can_select": [True, True],
+            }
+        )
+        scout = FPLScout(
+            scout_config(),
+            fixture_provider=every_club_plays_once,
+            model_loader=lambda path: GoalsModel(),
+        )
+
+        predictions = scout.predict_players(
+            history, gameweek=3, availability=availability
+        )
+        team = scout.select_optimal_team(predictions)
+
+        by_id = predictions.set_index("id")
+        self.assertEqual(by_id.loc[12, "availability_factor"], 0.0)
+        self.assertEqual(by_id.loc[12, "expected_points"], 0.0)
+        self.assertEqual(by_id.loc[11, "availability_factor"], 0.5)
+        self.assertAlmostEqual(by_id.loc[11, "expected_points"], (1 + 4.0) * 0.5)
+        self.assertNotIn(12, team["id"].tolist())
+        self.assertIn(11, team["id"].tolist())
+
+    def test_blank_gameweek_players_project_zero_and_are_not_preferred(self):
+        history = league_history()
+        history.loc[history["team_name"] == "Club 0", "goals"] = 9.0
+        scout = FPLScout(
+            scout_config(),
+            fixture_provider=lambda gameweek, mapping: {
+                f"Club {club}": {"opponent_team_name": "Chelsea", "was_home": True}
+                for club in range(1, 7)
+            },
+            model_loader=lambda path: GoalsModel(),
+        )
+
+        predictions = scout.predict_players(history, gameweek=3)
+        team = scout.select_optimal_team(predictions)
+
+        blank = predictions.loc[predictions["team_name"] == "Club 0"]
+        self.assertTrue((blank["fixture_count"] == 0).all())
+        self.assertTrue((blank["expected_points"] == 0).all())
+        self.assertTrue(blank["opponent_team_name"].isna().all())
+        self.assertNotIn("Club 0", team["team_name"].tolist())
+
+    def test_double_gameweek_predicts_each_fixture_and_sums_points(self):
+        model = VenueModel()
+        scout = FPLScout(
+            scout_config(),
+            fixture_provider=lambda gameweek, mapping: {
+                "Arsenal": {
+                    "opponent_team_name": "Chelsea / Spurs",
+                    "fixtures": [
+                        {"opponent_team_name": "Chelsea", "was_home": True},
+                        {"opponent_team_name": "Spurs", "was_home": False},
+                    ],
+                }
+            },
+            model_loader=lambda path: (
+                model if path in {"one.pkl", "two.pkl"} else ConstantModel(2)
+            ),
+        )
+
+        predictions = scout.predict_players(player_history(), gameweek=3)
+
+        self.assertEqual(len(predictions), 20)
+        self.assertTrue((predictions["fixture_count"] == 2).all())
+        # All models total four points. The two fixtures have the same spread.
+        spread = np.std([3, 3, 2, 2, 2])
+        self.assertTrue(np.allclose(predictions["expected_points"], 4 - 2 * spread / 4))
+        # One home and one away match: no single venue, so each opponent
+        # carries its own.
+        self.assertTrue(
+            (predictions["opponent_team_name"] == "Chelsea (H) / Tottenham (A)").all()
+        )
+        self.assertTrue(predictions["was_home"].isna().all())
+        self.assertEqual(
+            sorted(model.features["opponent_team_name"].unique()),
+            ["Chelsea", "Tottenham"],
+        )
+        self.assertEqual(len(model.features), 40)
+
+    def test_double_gameweek_at_one_venue_keeps_that_venue(self):
+        scout = FPLScout(
+            scout_config(),
+            fixture_provider=lambda gameweek, mapping: {
+                "Arsenal": {
+                    "fixtures": [
+                        {"opponent_team_name": "Chelsea", "was_home": False},
+                        {"opponent_team_name": "Spurs", "was_home": False},
+                    ],
+                }
+            },
+            model_loader=lambda path: VenueModel(),
+        )
+
+        predictions = scout.predict_players(player_history(), gameweek=3)
+
+        self.assertTrue(
+            (predictions["opponent_team_name"] == "Chelsea / Tottenham").all()
+        )
+        self.assertTrue(predictions["was_home"].eq(False).all())
+
+    def test_fails_clearly_when_no_fixtures_are_published(self):
+        scout = FPLScout(
+            scout_config(),
+            fixture_provider=lambda gameweek, mapping: {},
+            model_loader=lambda path: ConstantModel(),
+        )
+
+        with self.assertRaisesRegex(ValueError, "No fixtures are published"):
+            scout.predict_players(player_history(), gameweek=3)
+
+    def test_fixture_cache_expires(self):
+        scout = FPLScout(
+            scout_config(),
+            fixture_provider=self.fixtures,
+            model_loader=lambda path: ConstantModel(),
+        )
+        now = [0.0]
+        scout.clock = lambda: now[0]
+
+        scout.predict_players(player_history(), gameweek=3)
+        now[0] = scout.fixture_cache_ttl + 1
+        scout.predict_players(player_history(), gameweek=3)
+
+        self.assertEqual(self.fixture_calls, 2)
+
     def test_official_predictions_use_fpl_data_after_gameweek_one(self):
         provider = FakeFPLDataProvider()
         model = RecordingModel(2)
@@ -385,6 +696,61 @@ class ScoutInferenceTests(unittest.TestCase):
             result.attrs["inference"]["data_enrichment"]["status"],
             "before-start-gameweek",
         )
+
+    def test_fpl_data_from_another_season_is_never_used(self):
+        provider = FakeFPLDataProvider()
+        scout = FPLScout(
+            enable_fpl_data(scout_config()),
+            fixture_provider=self.fixtures,
+            model_loader=lambda path: ConstantModel(2),
+            official_client=NextSeasonOfficialClient(),
+            fpl_data_provider=provider,
+        )
+
+        result = scout.get_official_predictions(gameweek=2)
+
+        self.assertEqual(provider.calls, [])
+        self.assertEqual(result.attrs["source"], "official-fpl")
+        enrichment = result.attrs["inference"]["data_enrichment"]
+        self.assertEqual(enrichment["status"], "season-mismatch")
+        self.assertIn("2027-2028", enrichment["error"])
+
+    def test_fpl_data_is_not_used_when_the_official_season_is_unknown(self):
+        for client in (UnreachableSeasonOfficialClient(), SeasonlessOfficialClient()):
+            with self.subTest(client=type(client).__name__):
+                provider = FakeFPLDataProvider()
+                scout = FPLScout(
+                    enable_fpl_data(scout_config()),
+                    fixture_provider=self.fixtures,
+                    model_loader=lambda path: ConstantModel(2),
+                    official_client=client,
+                    fpl_data_provider=provider,
+                )
+
+                result = scout.get_official_predictions(gameweek=2)
+
+                self.assertEqual(provider.calls, [])
+                enrichment = result.attrs["inference"]["data_enrichment"]
+                self.assertEqual(enrichment["status"], "season-unverified")
+
+    def test_explicit_environment_false_keeps_downloads_off_when_granted(self):
+        config = enable_fpl_data(scout_config())
+        config["fpl_data_inference"]["permission_status"] = "granted"
+        allowed = {}
+        for value in (None, "false"):
+            with patch.dict("os.environ", {}, clear=False):
+                os.environ.pop("FPL_DATA_ACKNOWLEDGE_PERMISSION_PENDING", None)
+                if value is not None:
+                    os.environ["FPL_DATA_ACKNOWLEDGE_PERMISSION_PENDING"] = value
+                scout = FPLScout(
+                    config,
+                    fixture_provider=self.fixtures,
+                    model_loader=lambda path: ConstantModel(2),
+                    official_client=FakeOfficialClient(),
+                )
+            allowed[value] = scout.fpl_data_provider.remote_download_allowed
+
+        self.assertEqual(allowed, {None: True, "false": False})
 
     def test_environment_kill_switch_disables_enrichment(self):
         provider = FakeFPLDataProvider()

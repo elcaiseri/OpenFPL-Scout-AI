@@ -23,11 +23,32 @@ OFFICIAL_FPL_API = "https://fantasy.premierleague.com/api"
 
 
 class OfficialFPLAPIError(RuntimeError):
-    """Raised when official FPL data cannot be fetched or validated."""
+    """Raised when official FPL data cannot be fetched or validated.
+
+    ``str(error)`` is returned to API clients and shown in the web app.
+    ``cause`` names what finally failed (a 429, a timeout, invalid JSON) for
+    logs only, since it can repeat library internals.
+    """
+
+    def __init__(self, message: str, cause: Optional[str] = None):
+        super().__init__(message)
+        self.cause = cause
+
+    @property
+    def log_message(self) -> str:
+        return f"{self} ({self.cause})" if self.cause else str(self)
 
 
 class OfficialFPLNotFoundError(OfficialFPLAPIError):
     """Raised when an official FPL resource does not exist."""
+
+
+def _failure_cause(error: Exception, limit: int = 240) -> str:
+    """Name why a request failed, short enough for one log line."""
+    detail = " ".join(str(error).split())
+    if len(detail) > limit:
+        detail = f"{detail[: limit - 3]}..."
+    return f"{type(error).__name__}: {detail}" if detail else type(error).__name__
 
 
 @dataclass
@@ -107,7 +128,11 @@ class OfficialFPLClient:
                 f"/{cache_key}"
             ) from error
         except (requests.RequestException, ValueError) as error:
-            raise OfficialFPLAPIError(f"Official FPL request failed: {url}") from error
+            # Retries already ran; record what finally failed (429s, a timeout,
+            # a reset connection, invalid JSON) so the warning is actionable.
+            raise OfficialFPLAPIError(
+                f"Official FPL request failed: {url}", cause=_failure_cause(error)
+            ) from error
 
         with self._cache_lock:
             self._cache[cache_key] = _CacheEntry(
@@ -154,9 +179,13 @@ class OfficialFPLClient:
         """Return the official bonus-processing and league update state."""
         return self._mapping_resource("event-status/")
 
+    def event_live(self, gameweek: int) -> Mapping[str, Any]:
+        """Return the complete official live payload for one gameweek."""
+        return self._mapping_resource(f"event/{gameweek}/live/")
+
     def mapped_event_live(self, gameweek: int) -> Dict[str, Any]:
         """Map live official player scoring for a gameweek."""
-        payload = self._mapping_resource(f"event/{gameweek}/live/")
+        payload = self.event_live(gameweek)
         players = {player["id"]: player for player in self.mapped_players()}
         elements = []
         for element in payload.get("elements", []):
@@ -790,7 +819,7 @@ class OfficialFPLClient:
                     logger.warning(
                         "Skipping official history for player %d: %s",
                         player_id,
-                        error,
+                        error.log_message,
                     )
 
         if not summaries:
@@ -834,7 +863,15 @@ class OfficialFPLClient:
         history: Mapping[str, Any],
         teams: Mapping[int, str],
     ) -> Dict[str, Any]:
-        return OfficialFPLClient._common_player_values(player, teams) | {
+        # Keep every upstream field for future feature engineering. Canonical
+        # model fields remain unprefixed; the raw contract is namespaced so a
+        # future Official FPL field cannot silently overwrite one of them.
+        raw_official_values = {
+            f"official_{key}": value for key, value in history.items()
+        }
+        return raw_official_values | OfficialFPLClient._common_player_values(
+            player, teams
+        ) | {
             "gameweek": int(history["round"]),
             "was_home": bool(history.get("was_home")),
             "opponent_team_name": teams.get(int(history["opponent_team"])),

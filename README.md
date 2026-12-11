@@ -1,6 +1,6 @@
-# OpenFPL Scout AI
+# OpenFPL Scout AI Team
 
-<img src="assets/openfpl-predictive-lion-frameless-2026-512.png" alt="OpenFPL Scout AI logo" width="160">
+<img src="assets/openfpl-predictive-lion-frameless-2026-512.png" alt="OpenFPL Scout AI Team logo" width="160">
 
 OpenFPL predicts Fantasy Premier League player points and selects a complete
 15-player squad for each Gameweek. It combines live official FPL data with a
@@ -9,14 +9,30 @@ responsive web dashboard and FastAPI service.
 
 [Live app](https://openfpl.kassem.dev) ·
 [API reference](https://openfpl.kassem.dev/redoc) ·
-[Route catalog](https://openfpl.kassem.dev/api)
+[Route catalog](https://openfpl.kassem.dev/api) ·
+[TikTok](https://www.tiktok.com/@openfpl.kassem.dev) ·
+[X](https://x.com/OpenFPLScoutAI) ·
+[YouTube](https://youtube.com/@openfplscoutai)
 
 ## Highlights
 
 - Official FPL is the source of truth for players, clubs, availability,
   Gameweeks, fixtures, history, live scores, managers, leagues, and rankings.
 - A four-model ensemble produces player projections from leakage-safe recent
-  form, minutes, availability, ownership, and fixture context.
+  form, minutes, ownership, and fixture context. Scout defaults to
+  `ensemble_method: mean` and `ensemble_weighting: equal` under `inference`
+  in `config/config.yaml`, so each successful model contributes equally.
+  Set `ensemble_weighting: model` to use the four calibrated weights already
+  configured under `models`.
+  Other methods are `median` and `mean_minus_std_over_n` (mean minus
+  population standard deviation divided by the number of successful models).
+  Model weighting uses each successful model's configured weight (default 1)
+  for any method, including the spread. At an exact 50/50 split the median is
+  the midpoint of the two adjacent predictions. Scout clips each fixture's
+  projection before summing the gameweek total, so double-gameweek players
+  receive both matches and blank-gameweek players receive zero.
+- Projections are scaled by each player's current official availability.
+  Injured, suspended, and departed players are never selected.
 - Inference validates each model's feature contract, caches upstream data, and
   can continue when one model fails.
 - The squad selector enforces the official positional quotas and a maximum of
@@ -26,7 +42,10 @@ responsive web dashboard and FastAPI service.
 - The dashboard includes Gameweek planning, deadline status, fixture context,
   pitch and table views, detailed player cards, and a manager team-rating mode.
 - A public FPL team ID can be scored from 0–100 against the same AI benchmark,
-  with separate starting-XI, captaincy, and availability signals.
+  with separate starting-XI, captaincy, and availability signals, plus up to
+  three affordable transfers that raise its projection.
+- The Gameweek and a rated team ID stay in the address bar (`?gw=`,
+  `?team=`), so any view can be bookmarked or shared.
 - Optional FPL Data enrichment can fill missing historical statistics from GW2
   without replacing official values.
 
@@ -40,8 +59,15 @@ Requirements: Python 3.9 or newer and
 `config/config.yaml`; generated models are not stored in Git.
 
 ```bash
-uv sync --all-groups
+uv sync
 uv run uvicorn main:app --reload
+```
+
+Run the test suite with:
+
+```bash
+uv run python -m unittest discover -s tests
+node --test tests/frontend_loading.test.cjs
 ```
 
 Open [localhost:8000](http://localhost:8000). Local Swagger documentation is
@@ -61,10 +87,21 @@ Optional FPL Data enrichment can be disabled immediately with:
 FPL_DATA_INFERENCE_ENABLED=false
 ```
 
+FPL Data enrichment is on by default: `config/config.yaml` records the
+owner's acceptance of the pending reuse permission
+(`acknowledge_permission_pending: true`), so the service downloads the
+configured season itself. To use only files imported with the guarded CLI
+below, whatever the permission status, set:
+
+```dotenv
+FPL_DATA_ACKNOWLEDGE_PERMISSION_PENDING=false
+```
+
 ## Docker
 
-The image intentionally excludes generated data and model artifacts. Mount both
-directories read-only at their configured runtime paths:
+The image intentionally excludes generated data and model artifacts. Mount the
+data directory read-write and the model directory read-only at their configured
+runtime paths:
 
 ```bash
 docker build --platform linux/amd64 -t openfpl-scout-ai .
@@ -72,7 +109,7 @@ docker run --rm \
   --name openfpl-scout-ai \
   -p 8000:8000 \
   -e VALID_API_KEYS=local-development-token \
-  --mount type=bind,src="${PWD}/data",dst=/app/data,readonly \
+  --mount type=bind,src="${PWD}/data",dst=/app/data \
   --mount type=bind,src="${PWD}/models",dst=/app/models,readonly \
   openfpl-scout-ai
 ```
@@ -80,10 +117,13 @@ docker run --rm \
 The container defaults to port `8000` and honors the `PORT` environment
 variable supplied by Cloud Run. A Cloud Run revision must expose equivalent
 volumes at `/app/data` and `/app/models`; local Docker bind mounts are not
-transferred with the image.
+transferred with the image. The model volume can be read-only, but the data
+volume and its bucket permissions must allow the service to create and replace
+objects.
 
 For a low-traffic Cloud Run service, start with request-based billing, 1 vCPU,
-512 MiB, concurrency 4, scale-to-zero, and a three-instance cost cap:
+512 MiB, concurrency 4, scale-to-zero, and one instance at most. The training
+archive and frozen forecasts assume a single instance writes the data volume:
 
 ```bash
 gcloud run services update SERVICE \
@@ -92,7 +132,7 @@ gcloud run services update SERVICE \
   --memory 512Mi \
   --concurrency 4 \
   --min 0 \
-  --max 3 \
+  --max 1 \
   --cpu-throttling \
   --cpu-boost
 ```
@@ -100,6 +140,19 @@ gcloud run services update SERVICE \
 Increase memory only if Cloud Monitoring reports pressure or out-of-memory
 restarts. Use a minimum instance only when lower cold-start latency is worth
 the idle charge.
+
+On Cloud Run (detected by `K_SERVICE`), application logs are one JSON object
+per line with a `severity` field, so Cloud Logging can filter warnings and
+errors and keeps each traceback in a single entry. Set
+`OPENFPL_LOG_FORMAT=text` or `OPENFPL_LOG_FORMAT=json` to choose explicitly;
+local runs default to text.
+
+The page and every `/static` file are sent with `Cache-Control: no-cache`, so
+browsers check for a newer copy (a quick 304 when nothing changed) instead of
+reusing an old deploy's files. The page links `style.css` and `script.js` with
+a content hash (`?v=…`), so a new deploy's page always loads its own stylesheet
+and script. Images under `/assets` are cached for a day; give a changed image
+a new file name to show it immediately.
 
 ## API
 
@@ -109,6 +162,8 @@ and extended data routes require `Authorization: Bearer <token>`.
 ```bash
 curl "https://openfpl.kassem.dev/api/scout?gameweek=1"
 curl "https://openfpl.kassem.dev/api/scout/team-rating?entry_id=1234567&gameweek=1"
+curl -X POST "https://openfpl.kassem.dev/api/scout/sync-results"
+curl -X POST "https://openfpl.kassem.dev/api/scout/refresh?gameweek=1"
 curl -H "Authorization: Bearer <token>" \
   "https://openfpl.kassem.dev/api/health"
 ```
@@ -126,33 +181,94 @@ curl -H "Authorization: Bearer <token>" \
 See [Docs.md](Docs.md) for authentication and response details, or the
 [Official FPL API Kit](Official-FPL-API-Kit.md) for the complete route map.
 
+The dashboard shows saved squads before collecting archived match results.
+After rendering a frozen squad it starts `POST /api/scout/sync-results`
+without waiting for it; collection retains the archive's five-minute cooldown
+and finishes inside that HTTP request, so request-based Cloud Run CPU remains
+available. A squad answered from an older cached forecast carries
+`refresh_due: true`; the page then starts `POST /api/scout/refresh` the same
+way, so the new prediction runs inside a request too. The server never
+predicts outside a request. Temporary read failures retry twice, and
+unavailable player metadata or fixtures do not hide an otherwise valid squad.
+
 ## Models and data
 
 Runtime data flows from official FPL through the shared feature pipeline, model
 ensemble, and squad selector. The optional enrichment layer accepts only the
-configured season, fills missing values only, rejects stale or poorly matched
-data, and falls back to official-only inference on failure.
+configured season, fills missing values only, and falls back to official-only
+inference on failure. FPL Data usually publishes a gameweek after it appears in
+official history, so a one-gameweek lag is tolerated: covered gameweeks are
+enriched and the newest stays official-only. Sources further behind, poorly
+matched, or from another season are rejected, and a download never replaces a
+more complete dataset.
 
-Archive active-season official history for future training:
+Every successful scout inference also maintains a durable, season-scoped
+archive under `data/archive/<season>/`. The archive is fail-open, so a temporary
+storage failure is reported in `/api/health` without taking predictions down.
+Set `OPENFPL_DATA_ARCHIVE_ENABLED=false` to disable it or
+`OPENFPL_DATA_ROOT=/data` when the Cloud Run volume is mounted at `/data`
+instead of `/app/data`. This single override relocates both the archive and the
+durable enrichment source. `OPENFPL_DATA_ARCHIVE_ROOT` can override only the
+archive location when needed.
 
-```bash
-uv run python -m scripts.collect_official_fpl --gameweek 39
+```text
+data/
+├── external/                         # durable complete FPL Data source + metadata
+└── archive/2026-2027/
+    ├── official/
+    │   ├── snapshots/gw_03/          # raw bootstrap and fixture payloads
+    │   ├── live/gw_02.json           # complete event-live player payload
+    │   ├── history/before_gw_03.csv  # cumulative official history
+    │   └── player-stats/gw_02.csv    # normalized player stats per played GW
+    ├── enriched/
+    │   ├── history/before_gw_03.csv
+    │   └── player-stats/gw_02.csv
+    ├── predictions/gw_03.csv
+    ├── squads/gw_03.json
+    └── metadata/gw_03.json
 ```
 
-Train all four pipelines with chronological cross-validation and an untouched
-latest-season holdout:
+Official history CSVs retain the normalized model fields and every raw
+gameweek-history field with an `official_` prefix. They cover finished
+gameweeks only. Official FPL exposes only *current* ownership, so played rows
+leave `selected_by_percent` empty and record the capture-time value as
+`selected_by_percent_at_capture`; `official_selected` is the point-in-time
+manager count.
 
-```bash
-uv run --group train python trainer-booster.py \
-  --data-dir data/official \
-  --output-dir models \
-  --folds 5 \
-  --tune
-```
+Snapshots, predictions, squads, and metadata for a Gameweek are written only
+while that Gameweek is still open (before its deadline). Each file therefore
+holds the last pre-deadline forecast, and requests for past, live, or
+far-future Gameweeks never replace it.
 
-Use `--quick` for a training smoke test. Runs write model pipelines, fold and
-holdout metrics, predictions, ensemble weights, metadata, and training history
-to the selected output directory.
+Once a Gameweek's deadline has passed, its prediction never changes. Every
+prediction endpoint (`/api/scout`, `/api/gw/scout`, `/api/gw/playerpoints`,
+and team ratings) serves the archived pre-deadline forecast, with
+`"frozen": true` and `forecast_captured_at`, and re-selects the squad from it
+instead of predicting again with newer injuries, ownership, or fixtures. Open
+Gameweeks are predicted live (`"frozen": false`). The served forecast is
+stored in the Gameweek's metadata file, which is replaced in one atomic write,
+so a failure part-way through a capture leaves the previous forecast intact.
+It is served as frozen when the metadata names the Gameweek and was captured
+before the deadline (`"freeze_method": "deadline"`).
+A closed Gameweek without such a forecast, for example one that closed before
+frozen forecasts shipped, is frozen on its first recall
+(`"freeze_method": "after-deadline"`). If an older version's archive proves it
+holds the forecast made before the deadline (captured earlier), that forecast
+is frozen; older versions archived requests after deadlines too, so otherwise
+the prediction made on that first recall is frozen. Either way
+`forecast_captured_at` is when the frozen forecast was made, and every later
+recall returns it unchanged. With the archive disabled, closed Gameweeks are
+predicted live (`"frozen": false`). The archive assumes one service instance,
+so a single lock orders forecast writes and frozen reads.
+
+Serving frozen forecasts still archives official results, at most every
+`data_archive.results_interval_seconds` (300), so the final Gameweek's results
+are collected after its deadline. This runs within the request, because Cloud
+Run throttles CPU between requests. Live files are refreshed
+until 30 minutes after Official FPL marks the Gameweek `data_checked`, then
+kept. Invoke `/api/scout` at least once before each deadline and after each
+Gameweek is finalized (for example with Cloud Scheduler) to guarantee a
+complete season even when the service otherwise receives no traffic.
 
 FPL Data imports remain permission-pending and are guarded by explicit
 acknowledgement, validation, provenance recording, and atomic writes:
@@ -170,12 +286,15 @@ uv run python -m scripts.download_fpl_data \
 | `main.py` | FastAPI application, route catalog, and web entry point |
 | `src/official_fpl.py` | Official FPL client, caching, and schema mapping |
 | `src/scout.py` | Inference, cold start, and squad selection |
-| `src/features.py` | Shared training and runtime feature contract |
+| `src/features.py` | Shared model-inference feature contract |
 | `src/fpl_data_inference.py` | Guarded optional stat enrichment |
 | `static/` | Responsive dashboard |
-| `trainer-booster.py` | Time-aware model training and evaluation |
 | `scripts/` | Official archive collection and guarded data import |
 | `tests/` | API, data, feature, inference, and selection tests |
+
+## Author
+
+Built by [Islam Kassem](https://kassem.dev/), Senior AI/ML Engineer in Riyadh ([GitHub](https://github.com/elcaiseri) · [LinkedIn](https://www.linkedin.com/in/elcaiseri) · [Kaggle](https://www.kaggle.com/elcaiseri)).
 
 ## License
 
