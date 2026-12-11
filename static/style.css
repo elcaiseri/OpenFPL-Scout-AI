@@ -3597,12 +3597,34 @@ select {
     stroke: none;
 }
 
+.report-oss-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.report-oss .community-link-sponsor {
+    color: var(--paper);
+    background: transparent;
+    border: 1px solid var(--line);
+}
+
+.report-oss .community-link-sponsor svg {
+    fill: #ea4aaa;
+}
+
+.report-oss .community-link-sponsor:hover {
+    border-color: #ea4aaa;
+    box-shadow: 0 12px 30px rgba(234, 74, 170, 0.16);
+}
+
 @media (max-width: 900px) {
     .report-oss {
         grid-template-columns: minmax(0, 1fr);
     }
 
     .report-oss .community-link {
+        flex: 1 1 auto;
         justify-content: center;
     }
 }
