@@ -296,12 +296,6 @@ uv run python -m scripts.download_fpl_data \
 
 Built by [Islam Kassem](https://kassem.dev/), Senior AI/ML Engineer in Riyadh ([GitHub](https://github.com/elcaiseri) · [LinkedIn](https://www.linkedin.com/in/elcaiseri) · [Kaggle](https://www.kaggle.com/elcaiseri)).
 
-## Support OpenFPL
-
-If OpenFPL helps your FPL season, you can
-[sponsor its development on GitHub](https://github.com/sponsors/elcaiseri).
-Support helps cover hosting, data infrastructure, and ongoing maintenance.
-
 ## License
 
 [MIT](LICENSE)
