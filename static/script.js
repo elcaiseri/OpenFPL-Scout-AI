@@ -1287,8 +1287,10 @@ const shareLink = {
 const supportNudge = {
     storageKey: 'openfpl.supportNudgeHiddenAt',
     hideMs: 30 * 24 * 60 * 60 * 1000,
+    dismissedThisVisit: false,
 
     dismissed() {
+        if (this.dismissedThisVisit) return true;
         try {
             return Date.now() - Number(localStorage.getItem(this.storageKey) || 0) < this.hideMs;
         } catch (error) {
@@ -1301,6 +1303,7 @@ const supportNudge = {
     },
 
     dismiss() {
+        this.dismissedThisVisit = true;
         dom.supportNudge.hidden = true;
         try {
             localStorage.setItem(this.storageKey, String(Date.now()));
