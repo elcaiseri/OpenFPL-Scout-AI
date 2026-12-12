@@ -1121,6 +1121,64 @@ select {
     font-weight: 800;
 }
 
+/* Support line under the squad */
+.support-nudge {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px 14px;
+    margin-top: 14px;
+    padding: 11px 44px 11px 16px;
+    position: relative;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+    font-size: 0.76rem;
+    text-align: center;
+}
+
+.support-nudge[hidden] {
+    display: none;
+}
+
+.support-nudge a {
+    color: #ffdd00;
+    font-weight: 800;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.support-nudge a::before {
+    content: "☕ ";
+}
+
+.support-nudge a:hover,
+.support-nudge a:focus-visible {
+    text-decoration: underline;
+}
+
+.support-nudge-close {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    width: 32px;
+    height: 32px;
+    transform: translateY(-50%);
+    border: 0;
+    border-radius: 50%;
+    color: var(--muted);
+    background: transparent;
+    font-size: 1.1rem;
+    cursor: pointer;
+}
+
+.support-nudge-close:hover,
+.support-nudge-close:focus-visible {
+    color: var(--paper);
+    background: rgba(255, 255, 255, 0.06);
+}
+
 /* Footer */
 .credits {
     padding: 23px 42px;
@@ -1138,6 +1196,7 @@ select {
 
 .credits-author {
     color: var(--lime);
+    white-space: nowrap;
     font-weight: 800;
     text-decoration: none;
     text-underline-offset: 3px;
@@ -3597,12 +3656,39 @@ select {
     stroke: none;
 }
 
+.report-oss-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.report-oss .community-link-support {
+    color: var(--paper);
+    background: transparent;
+    border: 1px solid var(--line);
+}
+
+/* Stroked cup, unlike the solid GitHub mark. */
+.report-oss .community-link-support svg {
+    fill: none;
+    stroke: #ffdd00;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.report-oss .community-link-support:hover {
+    border-color: #ffdd00;
+    box-shadow: 0 12px 30px rgba(255, 221, 0, 0.14);
+}
+
 @media (max-width: 900px) {
     .report-oss {
         grid-template-columns: minmax(0, 1fr);
     }
 
     .report-oss .community-link {
+        flex: 1 1 auto;
         justify-content: center;
     }
 }

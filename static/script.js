@@ -308,6 +308,7 @@ const dom = new Proxy({}, {
             differentialCount: 'differential-count', fixtureRail: 'fixture-rail',
             squadSubtitle: 'squad-subtitle', formationChip: 'formation-chip',
             squadTools: 'squad-tools', squadDisplay: 'squad-display',
+            supportNudge: 'support-nudge', supportNudgeClose: 'support-nudge-close',
             pitchView: 'pitch-view', tableView: 'table-view', tableBody: 'squad-table-body',
             teamRatingPanel: 'team-rating-panel', teamRatingForm: 'team-rating-form',
             teamIdInput: 'team-id-input', rateTeamButton: 'rate-team-button',
@@ -747,6 +748,7 @@ const dashboardRenderer = {
                 <div class="formation-line formation-bench">${bench.map(player => playerRenderer.card(player)).join('')}</div>
             </div>` : '';
         dom.pitch.innerHTML = lines + benchLine;
+        supportNudge.show();
         dom.pitch.classList.remove('fade-in');
         requestAnimationFrame(() => dom.pitch.classList.add('fade-in'));
         this.fitNames();
@@ -821,6 +823,7 @@ const dashboardRenderer = {
     // does not jump when the real cards arrive.
     loading(message = 'Projecting the Gameweek…') {
         dom.modelVersion.hidden = true;
+        dom.supportNudge.hidden = true;
         const placeholders = [2, 5, 5, 3].map(count => `
             <div class="formation-line placeholder-line" aria-hidden="true">${
                 '<span class="player-card placeholder"></span>'.repeat(count)
@@ -837,6 +840,7 @@ const dashboardRenderer = {
 
     error(message) {
         dom.modelVersion.hidden = true;
+        dom.supportNudge.hidden = true;
         dom.pitch.innerHTML = `
             <div class="error" role="alert">
                 <strong>Scout temporarily unavailable</strong>
@@ -1278,6 +1282,37 @@ const shareLink = {
     }
 };
 
+// A one-line ask for a tip under the AI picks and team ratings. Closing it
+// hides it for 30 days.
+const supportNudge = {
+    storageKey: 'openfpl.supportNudgeHiddenAt',
+    hideMs: 30 * 24 * 60 * 60 * 1000,
+    dismissedThisVisit: false,
+
+    dismissed() {
+        if (this.dismissedThisVisit) return true;
+        try {
+            return Date.now() - Number(localStorage.getItem(this.storageKey) || 0) < this.hideMs;
+        } catch (error) {
+            return false;
+        }
+    },
+
+    show() {
+        dom.supportNudge.hidden = this.dismissed();
+    },
+
+    dismiss() {
+        this.dismissedThisVisit = true;
+        dom.supportNudge.hidden = true;
+        try {
+            localStorage.setItem(this.storageKey, String(Date.now()));
+        } catch (error) {
+            // Private browsing can refuse storage; the line stays hidden for this visit.
+        }
+    }
+};
+
 // The opening Gameweek's last complete squad, kept on this device so a return
 // visit shows it at once, marked as refreshing, while the current squad loads
 // (a cold server can take many seconds). Storage can be blocked or full.
@@ -1443,6 +1478,7 @@ const interactions = {
             }).observe(dom.pitch);
         }
         recentTeams.render();
+        dom.supportNudgeClose.addEventListener('click', () => supportNudge.dismiss());
         dom.gameweekSelect.addEventListener('change', utils.debounce(event => {
             const gameweek = Number(event.target.value);
             if (gameweek && gameweek !== appState.currentGameweek) gameweekManager.load(gameweek);

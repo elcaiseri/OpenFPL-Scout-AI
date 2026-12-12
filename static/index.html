@@ -460,6 +460,13 @@
                             </table>
                         </div>
                     </div>
+
+                    <p class="support-nudge" id="support-nudge" hidden>
+                        <span>Found this useful? OpenFPL is free, and a coffee helps keep it running.</span>
+                        <a href="https://buymeacoffee.com/kassem.dev" target="_blank" rel="noopener noreferrer">Buy me a coffee</a>
+                        <button class="support-nudge-close" id="support-nudge-close" type="button"
+                            aria-label="Hide the support message">×</button>
+                    </p>
                 </div>
             </section>
 
@@ -543,14 +550,25 @@
                             request. Contributions of any size are welcome.
                         </p>
                     </div>
-                    <a class="community-link" href="https://github.com/elcaiseri/OpenFPL-Scout-AI" target="_blank"
-                        rel="noopener noreferrer" aria-label="Fork OpenFPL Scout AI Team on GitHub">
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path
-                                d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.9 1.53 2.36 1.09 2.94.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.94.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z" />
-                        </svg>
-                        <span>Fork on GitHub</span>
-                    </a>
+                    <div class="report-oss-actions">
+                        <a class="community-link" href="https://github.com/elcaiseri/OpenFPL-Scout-AI" target="_blank"
+                            rel="noopener noreferrer" aria-label="Fork OpenFPL Scout AI Team on GitHub">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path
+                                    d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.9 1.53 2.36 1.09 2.94.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.94.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z" />
+                            </svg>
+                            <span>Fork on GitHub</span>
+                        </a>
+                        <a class="community-link community-link-support" href="https://buymeacoffee.com/kassem.dev"
+                            target="_blank" rel="noopener noreferrer" aria-label="Support OpenFPL on Buy Me a Coffee">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M4 8h13v5a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6V8Z" />
+                                <path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17" />
+                                <path d="M8 2.5c-.6.8-.6 1.7 0 2.5M12 2.5c-.6.8-.6 1.7 0 2.5" />
+                            </svg>
+                            <span>Buy me a coffee</span>
+                        </a>
+                    </div>
                 </div>
             </section>
 
@@ -638,6 +656,8 @@
             <span id="credits">OpenFPL Scout AI Team · Official FPL data</span>
             <span class="credits-sep" aria-hidden="true">//</span>
             <a class="credits-author" href="https://kassem.dev/" target="_blank" rel="author noopener">Built by Islam Kassem</a>
+            <span class="credits-sep" aria-hidden="true">//</span>
+            <a class="credits-author" href="https://buymeacoffee.com/kassem.dev" target="_blank" rel="noopener noreferrer">Buy me a coffee</a>
             <nav class="credits-social" aria-label="OpenFPL Scout AI Team on social media">
                 <a href="https://www.tiktok.com/@openfpl.kassem.dev" target="_blank" rel="me noopener">
                     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg>
