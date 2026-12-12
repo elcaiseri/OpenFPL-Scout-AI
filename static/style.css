@@ -1143,7 +1143,7 @@ select {
 }
 
 .support-nudge a {
-    color: #ffdd00;
+    color: #db61a2;
     font-weight: 800;
     text-decoration: none;
     white-space: nowrap;
@@ -3668,18 +3668,18 @@ select {
     border: 1px solid var(--line);
 }
 
-/* Stroked cup, unlike the solid GitHub mark. */
+/* Stroked Sponsors heart, unlike the solid GitHub mark. */
 .report-oss .community-link-support svg {
     fill: none;
-    stroke: #ffdd00;
+    stroke: #db61a2;
     stroke-width: 2;
     stroke-linecap: round;
     stroke-linejoin: round;
 }
 
 .report-oss .community-link-support:hover {
-    border-color: #ffdd00;
-    box-shadow: 0 12px 30px rgba(255, 221, 0, 0.14);
+    border-color: #db61a2;
+    box-shadow: 0 12px 30px rgba(219, 97, 162, 0.14);
 }
 
 @media (max-width: 900px) {

@@ -1282,10 +1282,7 @@ const shareLink = {
     }
 };
 
-// The opening Gameweek's last complete squad, kept on this device so a return
-// visit shows it at once, marked as refreshing, while the current squad loads
-// (a cold server can take many seconds). Storage can be blocked or full.
-// A one-line ask for a tip under the AI picks and team ratings. Closing it
+// A one-line ask for support under the AI picks and team ratings. Closing it
 // hides it for 30 days.
 const supportNudge = {
     storageKey: 'openfpl.supportNudgeHiddenAt',
@@ -1313,6 +1310,9 @@ const supportNudge = {
     }
 };
 
+// The opening Gameweek's last complete squad, kept on this device so a return
+// visit shows it at once, marked as refreshing, while the current squad loads
+// (a cold server can take many seconds). Storage can be blocked or full.
 const savedSquad = {
     storageKey: 'openfpl.lastSquad',
     schema: 1,
