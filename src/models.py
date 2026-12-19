@@ -54,6 +54,11 @@ class TeamRatingModel(BaseModel):
     # Clubs with more than three of the squad's players, e.g. after a
     # real-life transfer; FPL's next transfer out must come from one.
     clubs_over_limit: Dict[str, int] = Field(default_factory=dict)
+    # The chip played with the picks ("bboost", "3xc", "freehit",
+    # "wildcard"), if any, and the points the Gameweek's transfers cost.
+    # Both describe picks_gameweek, for scoring the squad live.
+    active_chip: Optional[str] = None
+    transfer_cost: int = 0
 
 
 class OfficialFPLCollectionModel(BaseModel):

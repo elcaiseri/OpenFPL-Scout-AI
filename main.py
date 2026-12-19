@@ -1282,6 +1282,13 @@ async def rate_public_manager_team(
             transfers_open=transfers_open,
             transfers=transfers,
             clubs_over_limit=clubs_over_limit(squad),
+            active_chip=picks_payload.get("active_chip") or None,
+            transfer_cost=int(
+                (picks_payload.get("entry_history") or {}).get(
+                    "event_transfers_cost"
+                )
+                or 0
+            ),
             **rating,
         )
     except HTTPException as error:

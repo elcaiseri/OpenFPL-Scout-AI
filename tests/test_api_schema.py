@@ -288,6 +288,24 @@ class APISchemaTests(unittest.TestCase):
         self.assertEqual(result.rating, 100)
         self.assertEqual(result.grade, "A+")
         self.assertEqual(len(result.squad), 15)
+        # No chip and no hit: the fake picks carry neither.
+        self.assertIsNone(result.active_chip)
+        self.assertEqual(result.transfer_cost, 0)
+        self.assertEqual(result.squad[0]["multiplier"], 2)
+
+    def test_team_rating_carries_the_picks_chip_and_transfer_cost(self):
+        scout = FakeRatingScout()
+        picks = scout.official_client.mapped_manager_picks
+        scout.official_client.mapped_manager_picks = lambda entry_id, gameweek: {
+            **picks(entry_id, gameweek),
+            "active_chip": "bboost",
+            "entry_history": {"event_transfers_cost": 4},
+        }
+        with patch("main.scout", scout, create=True):
+            result = asyncio.run(rate_public_manager_team(entry_id=123, gameweek=1))
+
+        self.assertEqual(result.active_chip, "bboost")
+        self.assertEqual(result.transfer_cost, 4)
 
     def test_team_rating_suggests_affordable_transfers_before_the_deadline(self):
         with patch("main.scout", TransferScout(), create=True):
