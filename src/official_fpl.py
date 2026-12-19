@@ -194,7 +194,9 @@ class OfficialFPLClient:
 
         A player with no minutes yet is left out rather than listed with 0
         points, so a page can tell "not played yet" from "played and scored
-        0". The payload stays small: an id, points and minutes per player.
+        0". The payload stays small: an id, points and minutes per player,
+        and ``playing``: whether one of his matches is in play right now, so a
+        page can tell a score still moving from one at full time.
         """
         elements = self.event_live(gameweek).get("elements")
         if not isinstance(elements, list):
@@ -202,6 +204,7 @@ class OfficialFPLClient:
                 f"Official live response for gameweek {gameweek} has an "
                 "invalid schema"
             )
+        in_play = self._fixtures_in_play(gameweek)
         players = []
         for element in elements:
             stats = element.get("stats") or {}
@@ -214,9 +217,26 @@ class OfficialFPLClient:
                     "id": int(element["id"]),
                     "points": int(points) if np.isfinite(points) else 0,
                     "minutes": int(minutes),
+                    "playing": any(
+                        entry.get("fixture") in in_play
+                        for entry in element.get("explain") or []
+                        if isinstance(entry, Mapping)
+                    ),
                 }
             )
         return {"gameweek": gameweek, "players": players}
+
+    def _fixtures_in_play(self, gameweek: int) -> set:
+        """Ids of the gameweek's fixtures kicked off and not yet over."""
+        fixtures = self._list_resource(
+            f"fixtures/?event={gameweek}", ttl=self.live_cache_ttl
+        )
+        return {
+            fixture.get("id")
+            for fixture in fixtures
+            if fixture.get("started")
+            and not (fixture.get("finished") or fixture.get("finished_provisional"))
+        }
 
     def mapped_event_live(self, gameweek: int) -> Dict[str, Any]:
         """Map live official player scoring for a gameweek."""
@@ -414,8 +434,10 @@ class OfficialFPLClient:
             )
         return payload
 
-    def _list_resource(self, path: str) -> List[Dict[str, Any]]:
-        payload = self._get_json(path)
+    def _list_resource(
+        self, path: str, ttl: Optional[int] = None
+    ) -> List[Dict[str, Any]]:
+        payload = self._get_json(path, ttl=ttl)
         if not isinstance(payload, list):
             raise OfficialFPLAPIError(
                 f"Official FPL resource has an invalid list schema: /{path}"

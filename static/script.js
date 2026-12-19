@@ -177,6 +177,13 @@ const utils = {
         return entry ? entry.points : null;
     },
 
+    // Whether one of his matches is in play right now, so his score can
+    // still move: false once it is over, and for anyone yet to play.
+    livePlaying(player) {
+        const points = appState.livePoints.get(Number(appState.currentGameweek));
+        return points?.get(Number(player?.id))?.playing === true;
+    },
+
     // A published FPL pick carries its slot: 1–11 start, 12–15 are the bench
     // in substitution order. Scout picks carry no slot.
     isBench(player) {
@@ -570,9 +577,13 @@ const playerRenderer = {
         const roleClass = player.role ? ` ${utils.escapeHtml(player.role)}` : '';
         // Once he has played, a player's live points take the price's place:
         // the Gameweek's deadline has passed, so its prices no longer matter.
+        // A player whose match is in play is lit up apart from those whose
+        // match is over: his score can still move.
         const live = utils.livePoints(player);
-        const liveClass = live === null ? '' : ' has-live';
-        const liveLabel = live === null ? '' : `, ${live} live points`;
+        const playing = live !== null && utils.livePlaying(player);
+        const liveClass = live === null ? '' : playing ? ' has-live is-playing' : ' has-live';
+        const liveLabel = live === null ? ''
+            : `, ${live} live points${playing ? ', playing now' : ''}`;
         const availability = player.status_info.className !== 'available'
             ? `<span class="card-alert ${player.status_info.className}" title="${player.status_info.label}">!</span>`
             : '';
@@ -592,7 +603,7 @@ const playerRenderer = {
                 <div class="card-bottom">
                     ${live === null
                         ? `<span class="card-price">${utils.money(player.price)}</span>`
-                        : `<span class="live-points" title="Live FPL points">${live}<small> pts</small></span>`}
+                        : `<span class="live-points" title="${playing ? 'Live FPL points · playing now' : 'Live FPL points'}">${playing ? '<i class="live-dot" aria-hidden="true"></i>' : ''}${live}<small> pts</small></span>`}
                     <span class="expected-points">${player.expected_points.toFixed(2)}</span>
                 </div>
             </button>`;
@@ -607,6 +618,7 @@ const playerRenderer = {
             : '';
         const bench = utils.isBench(player) ? '<span class="table-role bench">SUB</span>' : '';
         const live = utils.livePoints(player);
+        const playing = live !== null && utils.livePlaying(player);
         // On a phone the list drops to player, fixture and xPts, so position,
         // club code and any availability flag ride under the name instead.
         const flag = status.className !== 'available'
@@ -626,7 +638,7 @@ const playerRenderer = {
                 <td>${utils.money(player.price)}</td>
                 <td>${utils.percentage(player.selected_by_percent)}</td>
                 <td><span class="status-pill ${status.className}"><i></i>${status.label}</span></td>
-                <td>${live === null ? '' : `<span class="table-live" title="Live FPL points">${live} pts</span>`}<strong class="table-xpts">${player.expected_points.toFixed(2)}</strong></td>
+                <td>${live === null ? '' : `<span class="table-live${playing ? ' is-playing' : ''}" title="${playing ? 'Live FPL points · playing now' : 'Live FPL points'}">${playing ? '<i class="live-dot" aria-hidden="true"></i>' : ''}${live} pts</span>`}<strong class="table-xpts">${player.expected_points.toFixed(2)}</strong></td>
             </tr>`;
     }
 };
@@ -983,7 +995,8 @@ const liveScores = {
                 .filter(item => utils.number(item?.minutes, 0) > 0)
                 .map(item => [Number(item.id), {
                     points: utils.number(item.points, 0),
-                    minutes: utils.number(item.minutes, 0)
+                    minutes: utils.number(item.minutes, 0),
+                    playing: item.playing === true
                 }])));
         } catch (error) {
             // Projections stay on screen; the next check tries again.
@@ -1498,6 +1511,7 @@ const interactions = {
         const live = utils.livePoints(player);
         dom.dialogLive.hidden = live === null;
         dom.dialogLivePoints.textContent = live === null ? '' : String(live);
+        dom.dialogLive.classList.toggle('is-playing', live !== null && utils.livePlaying(player));
         const venue = utils.venueCode(player);
         dom.dialogFixture.textContent = venue
             ? `${venue} · ${player.opponent_team_name}`
