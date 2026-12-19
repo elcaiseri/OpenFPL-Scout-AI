@@ -36,6 +36,7 @@ from src.scout import FPLScout, InferenceError
 from src.team_rating import rate_manager_team
 from src.transfers import clubs_over_limit, suggest_transfers
 from src.utils import load_config
+from src.version import APP_VERSION
 
 logger = get_logger(__name__)
 
@@ -139,7 +140,7 @@ app = FastAPI(
         "AI-powered FPL Scout using official Fantasy Premier League data with "
         "guarded historical-stat enrichment"
     ),
-    version=config.get("version", "1.0.0"),
+    version=APP_VERSION,
     lifespan=lifespan,
     openapi_tags=OPENAPI_TAGS,
     **_documentation_config(IS_PRODUCTION),
@@ -373,7 +374,7 @@ async def get_api_info():
     """Return every public and authenticated route grouped by OpenAPI tag."""
     return {
         "message": "OpenFPL — Official FPL data with guarded stat enrichment",
-        "version": config.get("version", "1.0.0"),
+        "version": APP_VERSION,
         "source": "official-fpl (primary); fpl-data (optional enrichment)",
         "documentation": _documentation_links(IS_PRODUCTION),
         "tags": _api_catalog(),
@@ -1093,7 +1094,7 @@ async def _generate_scout_response(
                     "strategy", "model-ensemble"
                 )
             ),
-            version=config.get("version", "1.0.0"),
+            version=APP_VERSION,
             source=str(predictions.attrs.get("source", "official-fpl")),
             frozen=bool(predictions.attrs.get("frozen", False)),
             forecast_captured_at=predictions.attrs.get("forecast_captured_at"),
@@ -1275,7 +1276,7 @@ async def rate_public_manager_team(
                     "strategy", "model-ensemble"
                 )
             ),
-            version=config.get("version", "1.0.0"),
+            version=APP_VERSION,
             source=str(predictions.attrs.get("source", "official-fpl")),
             frozen=frozen,
             bank=bank,
