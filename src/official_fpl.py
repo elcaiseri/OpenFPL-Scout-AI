@@ -72,6 +72,7 @@ class OfficialFPLClient:
         timeout: float = 20.0,
         cache_ttl: int = 300,
         history_cache_ttl: int = 900,
+        live_cache_ttl: int = 60,
         max_workers: int = 8,
         session: Optional[requests.Session] = None,
     ) -> None:
@@ -79,6 +80,9 @@ class OfficialFPLClient:
         self.timeout = timeout
         self.cache_ttl = cache_ttl
         self.history_cache_ttl = history_cache_ttl
+        # Live scoring moves every minute during matches, so it is kept for
+        # less time than the slower-moving season data.
+        self.live_cache_ttl = live_cache_ttl
         self.max_workers = max(1, max_workers)
         self.session = session or self._build_session()
         self._cache: Dict[str, _CacheEntry] = {}
@@ -181,7 +185,38 @@ class OfficialFPLClient:
 
     def event_live(self, gameweek: int) -> Mapping[str, Any]:
         """Return the complete official live payload for one gameweek."""
-        return self._mapping_resource(f"event/{gameweek}/live/")
+        return self._mapping_resource(
+            f"event/{gameweek}/live/", ttl=self.live_cache_ttl
+        )
+
+    def live_points(self, gameweek: int) -> Dict[str, Any]:
+        """Return the live official points of each player who has played.
+
+        A player with no minutes yet is left out rather than listed with 0
+        points, so a page can tell "not played yet" from "played and scored
+        0". The payload stays small: an id, points and minutes per player.
+        """
+        elements = self.event_live(gameweek).get("elements")
+        if not isinstance(elements, list):
+            raise OfficialFPLAPIError(
+                f"Official live response for gameweek {gameweek} has an "
+                "invalid schema"
+            )
+        players = []
+        for element in elements:
+            stats = element.get("stats") or {}
+            minutes = self._number(stats.get("minutes"))
+            points = self._number(stats.get("total_points"))
+            if not np.isfinite(minutes) or minutes <= 0:
+                continue
+            players.append(
+                {
+                    "id": int(element["id"]),
+                    "points": int(points) if np.isfinite(points) else 0,
+                    "minutes": int(minutes),
+                }
+            )
+        return {"gameweek": gameweek, "players": players}
 
     def mapped_event_live(self, gameweek: int) -> Dict[str, Any]:
         """Map live official player scoring for a gameweek."""
@@ -369,8 +404,10 @@ class OfficialFPLClient:
             "winners": self._get_json(f"winners/phase/{phase_id}/"),
         }
 
-    def _mapping_resource(self, path: str) -> Mapping[str, Any]:
-        payload = self._get_json(path)
+    def _mapping_resource(
+        self, path: str, ttl: Optional[int] = None
+    ) -> Mapping[str, Any]:
+        payload = self._get_json(path, ttl=ttl)
         if not isinstance(payload, Mapping):
             raise OfficialFPLAPIError(
                 f"Official FPL resource has an invalid object schema: /{path}"

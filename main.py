@@ -644,6 +644,25 @@ async def get_official_fpl_live_gameweek(
 
 
 @app.get(
+    "/api/fpl/gameweeks/{gameweek}/live-points",
+    response_model=OfficialFPLItemModel,
+    tags=["Official FPL · Gameweeks"],
+    summary="Get live points of players who have played",
+    operation_id="get_official_fpl_live_points",
+)
+async def get_official_fpl_live_points(
+    gameweek: int = Path(..., ge=1, le=38),
+):
+    """Return each played player's live points; unplayed players are omitted.
+
+    Public and compact, for the web app's live squad scores. The full
+    breakdown stays on the authenticated live endpoint.
+    """
+    result = await _official_call(scout.official_client.live_points, gameweek)
+    return _official_item(f"/event/{gameweek}/live/", result)
+
+
+@app.get(
     "/api/fpl/dream-team",
     response_model=OfficialFPLItemModel,
     tags=["Official FPL · Gameweeks"],

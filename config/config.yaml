@@ -85,6 +85,7 @@ official_fpl:
   timeout_seconds: 20
   cache_ttl_seconds: 300
   history_cache_ttl_seconds: 900
+  live_cache_ttl_seconds: 60
   max_workers: 8
 
 # Temporary, permission-pending enrichment of missing historical match inputs.

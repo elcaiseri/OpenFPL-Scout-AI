@@ -1046,3 +1046,122 @@ test('transfer suggestions close when the deadline passes on an open page, and a
     assert.equal(app.appState.ratingData.transfers_open, false);
     assert.equal(panel.hidden, true);
 });
+
+const livePayload = players => response({ source: 'official-fpl', data: { gameweek: 1, players } });
+const cardFor = (html, name) => html.split('<button').find(card => card.includes(`aria-label="${name},`)) || '';
+
+test('live points show for players who have played, and nothing, not 0, for the rest', async () => {
+    const app = loadApp(async url => {
+        if (url === '/api/fpl/gameweeks/1/live-points') {
+            return livePayload([
+                { id: 1, points: 9, minutes: 90 },
+                // Played and scored nothing: a real 0.
+                { id: 3, points: 0, minutes: 20 }
+            ]);
+        }
+        throw new Error('Unexpected endpoint: ' + url);
+    });
+    app.appState.currentGameweek = 1;
+
+    await app.liveScores.load(1);
+    app.dashboardRenderer.squad(listPlayers());
+
+    const pitch = app.document.getElementById('pitch').innerHTML;
+    assert.match(cardFor(pitch, 'Bowen'), /class="live-points"[^>]*>9<small> pts/);
+    assert.match(cardFor(pitch, 'Bowen'), /9 live points/);
+    assert.match(cardFor(pitch, 'Cash'), /class="live-points"[^>]*>0<small> pts/);
+    // Areola has not played: his price stays, and no score is shown.
+    assert.doesNotMatch(cardFor(pitch, 'Areola'), /live-points|live points/);
+    assert.match(cardFor(pitch, 'Areola'), /card-price/);
+
+    const table = app.document.getElementById('squad-table-body').innerHTML;
+    assert.deepEqual(Array.from(table.matchAll(/class="table-live"[^>]*>(-?\d+) pts/g), match => match[1]), ['0', '9']);
+
+    app.interactions.showPlayer({ dataset: { player: '1' } });
+    assert.equal(app.document.getElementById('dialog-live').hidden, false);
+    assert.equal(app.document.getElementById('dialog-live-points').textContent, '9');
+    app.interactions.showPlayer({ dataset: { player: '2' } });
+    assert.equal(app.document.getElementById('dialog-live').hidden, true);
+});
+
+test('live points arriving redraw the squad on screen, keeping its subtitle', async () => {
+    const app = loadApp(async () => livePayload([{ id: 2, points: 6, minutes: 90 }]));
+    app.appState.currentGameweek = 1;
+    app.dashboardRenderer.squad(listPlayers(), { subtitle: 'Test XI · AI score 80/100' });
+    assert.doesNotMatch(app.document.getElementById('pitch').innerHTML, /live-points/);
+
+    await app.liveScores.load(1);
+
+    assert.match(cardFor(app.document.getElementById('pitch').innerHTML, 'Areola'), />6<small> pts/);
+    assert.equal(app.document.getElementById('squad-subtitle').textContent, 'Test XI · AI score 80/100');
+});
+
+test('live points of another Gameweek, or a failed live read, show nothing', async () => {
+    let fail = false;
+    const app = loadApp(async () => (fail
+        ? response({ detail: 'Upstream unavailable' }, 400)
+        : livePayload([{ id: 1, points: 9, minutes: 90 }])));
+    await app.liveScores.load(1);
+    app.appState.currentGameweek = 2;
+    app.dashboardRenderer.squad(listPlayers());
+    assert.doesNotMatch(app.document.getElementById('pitch').innerHTML, /live-points/);
+
+    fail = true;
+    await app.liveScores.load(2);
+    assert.equal(app.appState.livePoints.has(2), false);
+});
+
+test('the live total scores the projected best XI and doubles the armband once a player has played', async () => {
+    const positions = ['Goalkeeper', ...Array(4).fill('Defender'), ...Array(4).fill('Midfielder'), 'Forward', 'Forward'];
+    const players = positions.map((position, index) => ({
+        id: index + 1, web_name: `P${index + 1}`, element_type: position,
+        // Player 6, a midfielder, projects highest and wears the armband.
+        expected_points: index === 5 ? 9 : 4
+    }));
+    // A twelfth player, outside the best XI, scores but does not count.
+    players.push({ id: 12, web_name: 'P12', element_type: 'Forward', expected_points: 1 });
+    let live = [];
+    const app = loadApp(async () => livePayload(live));
+    app.appState.currentGameweek = 1;
+    app.appState.currentData = { scout_team: players };
+
+    app.dashboardRenderer.statistics(players);
+    assert.equal(app.document.getElementById('live-total').hidden, true);
+
+    live = [
+        { id: 6, points: 8, minutes: 90 },
+        { id: 2, points: 2, minutes: 60 },
+        { id: 12, points: 13, minutes: 90 }
+    ];
+    await app.liveScores.load(1);
+
+    assert.equal(app.document.getElementById('live-total').hidden, false);
+    assert.equal(app.document.getElementById('live-total-points').textContent, '18');
+});
+
+test('live points are read only after the deadline, and checked each minute until the Gameweek finishes', async () => {
+    const requested = [];
+    const intervals = [];
+    const app = loadApp(async url => {
+        requested.push(url);
+        return livePayload([]);
+    }, { setInterval: (callback, delay) => intervals.push(delay) });
+    app.appState.events = [
+        { id: 1, finished: true, deadline_time: '2026-11-07T10:00:00Z' },
+        { id: 2, is_current: true, deadline_time: '2026-11-14T10:00:00Z' },
+        { id: 3, is_next: true, deadline_time: '2099-11-21T10:00:00Z' }
+    ];
+    app.utils.now = () => Date.parse('2026-11-15T12:00:00Z');
+
+    app.liveScores.start(3);
+    assert.deepEqual(requested, []);
+    assert.deepEqual(intervals, []);
+
+    app.liveScores.start(1);
+    assert.deepEqual(requested, ['/api/fpl/gameweeks/1/live-points']);
+    assert.deepEqual(intervals, []);
+
+    app.liveScores.start(2);
+    assert.deepEqual(requested.slice(1), ['/api/fpl/gameweeks/2/live-points']);
+    assert.deepEqual(intervals, [60000]);
+});
