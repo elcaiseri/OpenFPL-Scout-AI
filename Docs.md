@@ -78,7 +78,7 @@ inputs and forecasts before returning.
 | GET | `/api/fpl/gameweeks` | Public | All mapped official event records |
 | GET | `/api/fpl/gameweeks/status` | Public | Bonus processing and league update state |
 | GET | `/api/fpl/gameweeks/{gameweek}/live` | Bearer | Live points enriched with player identity |
-| GET | `/api/fpl/gameweeks/{gameweek}/live-points` | Public | Live points and minutes of each player who has played, and the clubs whose Gameweek is over |
+| GET | `/api/fpl/gameweeks/{gameweek}/live-points` | Public | Live points and minutes of each player who has played, whether his match is in play, and the clubs whose Gameweek is over |
 | GET | `/api/fpl/dream-team` | Bearer | Official season dream team when published |
 | GET | `/api/fpl/gameweeks/{gameweek}/dream-team` | Bearer | Official event dream team when published |
 

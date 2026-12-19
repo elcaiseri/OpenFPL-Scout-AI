@@ -40,13 +40,27 @@ async function until(predicate) {
     while (!predicate()) await new Promise(resolve => setImmediate(resolve));
 }
 
+function fakeClassList() {
+    const names = new Set();
+    return {
+        add: (...items) => items.forEach(name => names.add(name)),
+        remove: (...items) => items.forEach(name => names.delete(name)),
+        toggle(name, force) {
+            const on = force === undefined ? !names.has(name) : Boolean(force);
+            if (on) names.add(name); else names.delete(name);
+            return on;
+        },
+        contains: name => names.has(name)
+    };
+}
+
 // Just enough DOM for the dashboard renderer to run.
 function fakeElement() {
     return {
         hidden: false, disabled: false, textContent: '', innerHTML: '', value: '', title: '',
         dataset: {},
         style: { setProperty() {}, removeProperty() {} },
-        classList: { add() {}, remove() {}, toggle() {} },
+        classList: fakeClassList(),
         setAttribute() {}, removeAttribute() {}, addEventListener() {}, focus() {},
         appendChild() {},
         querySelectorAll: () => []
@@ -1082,6 +1096,37 @@ test('live points show for players who have played, and nothing, not 0, for the 
     assert.equal(app.document.getElementById('dialog-live-points').textContent, '9');
     app.interactions.showPlayer({ dataset: { player: '2' } });
     assert.equal(app.document.getElementById('dialog-live').hidden, true);
+});
+
+test('a player whose match is in play is lit up apart from one whose match is over', async () => {
+    const app = loadApp(async () => livePayload([
+        { id: 1, points: 9, minutes: 90, playing: false },
+        { id: 3, points: 2, minutes: 34, playing: true }
+    ]));
+    app.appState.currentGameweek = 1;
+
+    await app.liveScores.load(1);
+    app.dashboardRenderer.squad(listPlayers());
+
+    const pitch = app.document.getElementById('pitch').innerHTML;
+    // Cash's match is in play: his card is lit, and its score carries a dot.
+    assert.match(cardFor(pitch, 'Cash'), /class="player-card[^"]*has-live is-playing"/);
+    assert.match(cardFor(pitch, 'Cash'), /2 live points, playing now/);
+    assert.match(cardFor(pitch, 'Cash'), /class="live-points"[^>]*><i class="live-dot"[^>]*><\/i>2<small> pts/);
+    // Bowen's match is over: his score shows, unlit.
+    assert.match(cardFor(pitch, 'Bowen'), /class="player-card[^"]*has-live"/);
+    assert.doesNotMatch(cardFor(pitch, 'Bowen'), /is-playing|playing now|live-dot/);
+    // Areola has not played: still nothing.
+    assert.doesNotMatch(cardFor(pitch, 'Areola'), /is-playing|live-points/);
+
+    const table = app.document.getElementById('squad-table-body').innerHTML;
+    assert.deepEqual(Array.from(table.matchAll(/class="table-live( is-playing)?"/g), match => Boolean(match[1])), [true, false]);
+
+    const dialogLive = app.document.getElementById('dialog-live');
+    app.interactions.showPlayer({ dataset: { player: '3' } });
+    assert.equal(dialogLive.classList.contains('is-playing'), true);
+    app.interactions.showPlayer({ dataset: { player: '1' } });
+    assert.equal(dialogLive.classList.contains('is-playing'), false);
 });
 
 test('live points arriving redraw the squad on screen, keeping its subtitle', async () => {

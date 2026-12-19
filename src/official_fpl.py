@@ -211,7 +211,9 @@ class OfficialFPLClient:
 
         A player with no minutes yet is left out rather than listed with 0
         points, so a page can tell "not played yet" from "played and scored
-        0". The payload stays small: an id, points and minutes per player.
+        0". The payload stays small: an id, points and minutes per player,
+        and ``playing``: whether one of his matches is in play right now, so a
+        page can tell a score still moving from one at full time.
 
         ``finished_teams`` lists the clubs whose Gameweek is over: every
         fixture finished, or none at all. Their players without minutes
@@ -223,6 +225,7 @@ class OfficialFPLClient:
                 f"Official live response for gameweek {gameweek} has an "
                 "invalid schema"
             )
+        in_play = self._fixtures_in_play(gameweek)
         players = []
         for element in elements:
             stats = element.get("stats") or {}
@@ -235,6 +238,11 @@ class OfficialFPLClient:
                     "id": int(element["id"]),
                     "points": int(points) if np.isfinite(points) else 0,
                     "minutes": int(minutes),
+                    "playing": any(
+                        entry.get("fixture") in in_play
+                        for entry in element.get("explain") or []
+                        if isinstance(entry, Mapping)
+                    ),
                 }
             )
         return {
@@ -253,6 +261,18 @@ class OfficialFPLClient:
                 pending.update({int(fixture["team_h"]), int(fixture["team_a"])})
         teams = {int(team["id"]) for team in self.bootstrap()["teams"]}
         return sorted(teams - pending)
+
+    def _fixtures_in_play(self, gameweek: int) -> set:
+        """Ids of the gameweek's fixtures kicked off and not yet over."""
+        fixtures = self._list_resource(
+            f"fixtures/?event={gameweek}", ttl=self.live_cache_ttl
+        )
+        return {
+            fixture.get("id")
+            for fixture in fixtures
+            if fixture.get("started")
+            and not (fixture.get("finished") or fixture.get("finished_provisional"))
+        }
 
     def mapped_event_live(self, gameweek: int) -> Dict[str, Any]:
         """Map live official player scoring for a gameweek."""
