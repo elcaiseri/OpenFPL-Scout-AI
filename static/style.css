@@ -3834,3 +3834,119 @@ select {
     padding-left: 16px;
     border-left: 1px solid rgba(11, 4, 16, 0.2);
 }
+
+/* Fixture cards open their match's FPL highlights. */
+button.fixture-card {
+    display: block;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
+    cursor: pointer;
+    transition: border-color var(--ease), transform var(--ease);
+    touch-action: manipulation;
+}
+
+@media (hover: hover) {
+    button.fixture-card:hover {
+        border-color: rgba(200, 255, 50, 0.45);
+        transform: translateY(-2px);
+    }
+}
+
+button.fixture-card:active {
+    transform: scale(0.98);
+}
+
+.fixture-dialog h2 {
+    margin-top: 8px;
+}
+
+.fixture-highlights {
+    margin: 22px 0 18px;
+}
+
+.highlight-empty {
+    padding: 18px;
+    color: var(--muted);
+    font-size: 0.8rem;
+    text-align: center;
+    border: 1px dashed var(--line);
+    border-radius: 12px;
+}
+
+.highlight-teams,
+.highlight-sides {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.highlight-teams {
+    margin-bottom: 4px;
+    color: var(--lime);
+    font-size: 0.66rem;
+    font-weight: 900;
+    letter-spacing: 0.08em;
+}
+
+.highlight-teams span:last-child,
+.highlight-sides ul:last-child {
+    text-align: right;
+}
+
+.highlight-row {
+    padding: 11px 0;
+    border-top: 1px solid var(--line);
+}
+
+.highlight-row h3 {
+    margin-bottom: 7px;
+    color: var(--muted);
+    font-size: 0.6rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-align: center;
+    text-transform: uppercase;
+}
+
+.highlight-sides ul {
+    display: grid;
+    align-content: start;
+    gap: 4px;
+    min-width: 0;
+    list-style: none;
+}
+
+.highlight-sides li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 0.8rem;
+    font-weight: 750;
+}
+
+.highlight-sides ul:last-child li {
+    flex-direction: row-reverse;
+}
+
+.highlight-sides li span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.highlight-sides li b {
+    flex: 0 0 auto;
+    min-width: 20px;
+    padding: 0 5px;
+    color: var(--ink-950);
+    font-size: 0.68rem;
+    text-align: center;
+    border-radius: 5px;
+    background: var(--lime);
+}
+
+.highlight-sides .highlight-none {
+    color: rgba(255, 255, 255, 0.28);
+}

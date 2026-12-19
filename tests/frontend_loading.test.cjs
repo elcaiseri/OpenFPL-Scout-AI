@@ -1165,3 +1165,124 @@ test('live points are read only after the deadline, and checked each minute unti
     assert.deepEqual(requested.slice(1), ['/api/fpl/gameweeks/2/live-points']);
     assert.deepEqual(intervals, [60000]);
 });
+
+function railFixtures() {
+    const team = (id, name, short_name, score = null) => ({ id, name, short_name, score, difficulty: 3 });
+    return [
+        {
+            id: 153, gameweek: 16, kickoff_time: '2026-12-19T12:30:00Z', started: true, finished: false,
+            minutes: 67, home_team: team(14, 'Newcastle United', 'NEW', 1), away_team: team(4, 'Brentford', 'BRE', 3)
+        },
+        {
+            id: 157, gameweek: 16, kickoff_time: '2026-12-19T17:30:00Z', started: false, finished: false,
+            minutes: 0, home_team: team(1, 'Arsenal', 'ARS'), away_team: team(7, 'Chelsea', 'CHE')
+        }
+    ];
+}
+
+function highlightsPayload(changes = {}) {
+    const [fixture] = railFixtures();
+    return {
+        source: 'official-fpl',
+        data: {
+            fixture: { ...fixture, minutes: 71, ...changes },
+            highlights: [
+                { identifier: 'goals_scored', label: 'Goals', home: [{ player_id: 95, web_name: 'Woltemade', value: 1 }],
+                    away: [{ player_id: 453, web_name: 'Barnes', value: 2 }, { player_id: 458, web_name: '<b>Thiago</b>', value: 1 }] },
+                { identifier: 'saves', label: 'Saves', home: [{ player_id: 83, web_name: 'Pope', value: 1 }], away: [] }
+            ]
+        }
+    };
+}
+
+test('fixture cards open their match summary, naming each side\'s scorers safely', async () => {
+    const requested = [];
+    const app = loadApp(async url => {
+        requested.push(url);
+        return response(highlightsPayload());
+    });
+    const dialog = app.document.getElementById('fixture-dialog');
+    let opened = 0;
+    dialog.showModal = () => { opened++; dialog.open = true; };
+    app.dashboardRenderer.fixtures(railFixtures());
+
+    const rail = app.document.getElementById('fixture-rail').innerHTML;
+    assert.match(rail, /<button class="fixture-card" type="button" data-fixture="153"/);
+    assert.match(rail, /aria-label="Newcastle United v Brentford: FPL match summary"/);
+
+    await app.fixtureSummary.open('153');
+
+    assert.equal(opened, 1);
+    assert.deepEqual(requested, ['/api/fpl/fixtures/153/highlights']);
+    // The summary's newer score and minute replace the rail's.
+    assert.equal(app.document.getElementById('fixture-dialog-title').textContent, 'NEW 1 – 3 BRE');
+    assert.equal(app.document.getElementById('fixture-dialog-kicker').textContent, 'GW16 · 71′ · Live');
+    const body = app.document.getElementById('fixture-highlights').innerHTML;
+    assert.match(body, /<h3>Goals<\/h3>/);
+    // Two goals read as a count; a single goal does not.
+    assert.match(body, /<span>Barnes<\/span><b>2<\/b>/);
+    assert.match(body, /<span>Woltemade<\/span><\/li>/);
+    // Saves always show their number, and a side with none shows a dash.
+    assert.match(body, /<span>Pope<\/span><b>1<\/b>/);
+    assert.match(body, /highlight-none/);
+    assert.doesNotMatch(body, /<b>Thiago<\/b>/);
+    assert.match(body, /&lt;b&gt;Thiago&lt;\/b&gt;/);
+});
+
+test('a match yet to start says when it kicks off, without a request', async () => {
+    const requested = [];
+    const app = loadApp(async url => { requested.push(url); return response({}); });
+    app.dashboardRenderer.fixtures(railFixtures());
+
+    await app.fixtureSummary.open('157');
+
+    assert.deepEqual(requested, []);
+    assert.equal(app.document.getElementById('fixture-dialog-title').textContent, 'ARS v CHE');
+    assert.match(app.document.getElementById('fixture-highlights').innerHTML, /once the match kicks off/);
+});
+
+test('a summary is read again after a minute while live, never once finished, and a failure says so', async () => {
+    let fail = false;
+    let finished = false;
+    let requests = 0;
+    const app = loadApp(async () => {
+        requests++;
+        if (fail) return response({ detail: 'Upstream unavailable' }, 400);
+        return response(highlightsPayload({ finished }));
+    });
+    app.dashboardRenderer.fixtures(railFixtures());
+    const body = () => app.document.getElementById('fixture-highlights').innerHTML;
+
+    await app.fixtureSummary.open('153');
+    await app.fixtureSummary.open('153');
+    assert.equal(requests, 1);
+
+    app.appState.fixtureSummaries.get('153').at -= app.CONFIG.fixtureSummaryMaxAgeMs;
+    finished = true;
+    await app.fixtureSummary.open('153');
+    assert.equal(requests, 2);
+
+    app.appState.fixtureSummaries.get('153').at -= app.CONFIG.fixtureSummaryMaxAgeMs;
+    await app.fixtureSummary.open('153');
+    assert.equal(requests, 2);
+    assert.match(body(), /Barnes/);
+
+    app.appState.fixtureSummaries.clear();
+    fail = true;
+    await app.fixtureSummary.open('153');
+    assert.match(body(), /unavailable right now/);
+});
+
+test('a slower summary never fills the sheet of a match opened after it', async () => {
+    const slow = deferred();
+    const app = loadApp(async () => slow.promise);
+    app.dashboardRenderer.fixtures(railFixtures());
+
+    const first = app.fixtureSummary.open('153');
+    await app.fixtureSummary.open('157');
+    slow.resolve(response(highlightsPayload()));
+    await first;
+
+    assert.equal(app.document.getElementById('fixture-dialog-title').textContent, 'ARS v CHE');
+    assert.match(app.document.getElementById('fixture-highlights').innerHTML, /once the match kicks off/);
+});

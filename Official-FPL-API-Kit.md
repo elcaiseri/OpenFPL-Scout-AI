@@ -63,6 +63,7 @@ Player collection options:
 |---|---|
 | `GET /api/fpl/fixtures` | `/fixtures/`, including official `event` and `future` capabilities |
 | `GET /api/fpl/fixtures/{fixture_id}/stats` | `/fixture/{fixture_id}/stats/` |
+| `GET /api/fpl/fixtures/{fixture_id}/highlights` | `/fixtures/?event={gameweek}` (public: score, then goals, assists, own goals, penalties, cards, saves, bonus and the top three BPS per side, with player names) |
 
 Fixture collection options are `gameweek=1..38`, `team_id`, `future_only`, and
 `finished`. Home and away records include official IDs, normalized names,
