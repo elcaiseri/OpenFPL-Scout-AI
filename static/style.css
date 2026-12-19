@@ -3950,3 +3950,63 @@ button.fixture-card:active {
 .highlight-sides .highlight-none {
     color: rgba(255, 255, 255, 0.28);
 }
+
+/* Playing now: a player whose match is in play is lit pink, apart from
+   those whose match is over, since his score can still move. */
+.player-card.is-playing {
+    border-color: var(--pink);
+    box-shadow: 0 0 0 2px rgba(255, 79, 167, 0.55), 0 8px 22px rgba(255, 79, 167, 0.28);
+    animation: playing-glow 2.4s ease-in-out infinite;
+}
+
+.player-card.is-playing::before {
+    background: var(--pink);
+}
+
+.player-card.is-playing .live-points,
+.table-live.is-playing {
+    color: #fff;
+    background: var(--pink);
+}
+
+.live-points .live-dot,
+.table-live .live-dot {
+    align-self: center;
+    flex-basis: 5px;
+    width: 5px;
+    height: 5px;
+    margin-right: 4px;
+    background: #fff;
+}
+
+.table-live .live-dot {
+    display: inline-block;
+    vertical-align: middle;
+}
+
+@container pitch (max-width: 439px) {
+    .live-points .live-dot {
+        margin-right: 2px;
+    }
+}
+
+@keyframes playing-glow {
+    50% {
+        box-shadow: 0 0 0 2px rgba(255, 79, 167, 0.2), 0 8px 22px rgba(255, 79, 167, 0.1);
+    }
+}
+
+.dialog-live .live-dot {
+    display: none;
+    align-self: center;
+}
+
+.dialog-live.is-playing .live-dot {
+    display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .player-card.is-playing {
+        animation: none;
+    }
+}

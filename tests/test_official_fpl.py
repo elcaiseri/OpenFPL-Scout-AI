@@ -364,9 +364,17 @@ class OfficialFPLClientTests(unittest.TestCase):
     def test_live_points_list_only_players_who_have_played(self):
         live = {
             "elements": [
-                {"id": 10, "stats": {"minutes": 90, "total_points": 6}},
+                {
+                    "id": 10,
+                    "stats": {"minutes": 90, "total_points": 6},
+                    "explain": [{"fixture": 1, "stats": []}],
+                },
                 # Played and scored nothing: kept, so the page shows 0.
-                {"id": 11, "stats": {"minutes": 30, "total_points": 0}},
+                {
+                    "id": 11,
+                    "stats": {"minutes": 30, "total_points": 0},
+                    "explain": [{"fixture": 2, "stats": []}],
+                },
                 # Booked off the bench, a negative score still shows.
                 {"id": 12, "stats": {"minutes": 5, "total_points": -1}},
                 # Not played yet: left out rather than shown as 0.
@@ -374,7 +382,13 @@ class OfficialFPLClientTests(unittest.TestCase):
                 {"id": 14, "stats": {}},
             ]
         }
-        session = FakeSession({"event/1/live/": live})
+        fixtures = [
+            # Full time, bonus still provisional: no longer in play.
+            {"id": 1, "started": True, "finished": False, "finished_provisional": True},
+            {"id": 2, "started": True, "finished": False, "finished_provisional": False},
+            {"id": 3, "started": False, "finished": False, "finished_provisional": False},
+        ]
+        session = FakeSession({"event/1/live/": live, "fixtures/?event=1": fixtures})
         client = OfficialFPLClient(session=session, live_cache_ttl=60)
 
         result = client.live_points(1)
@@ -384,9 +398,9 @@ class OfficialFPLClientTests(unittest.TestCase):
             {
                 "gameweek": 1,
                 "players": [
-                    {"id": 10, "points": 6, "minutes": 90},
-                    {"id": 11, "points": 0, "minutes": 30},
-                    {"id": 12, "points": -1, "minutes": 5},
+                    {"id": 10, "points": 6, "minutes": 90, "playing": False},
+                    {"id": 11, "points": 0, "minutes": 30, "playing": True},
+                    {"id": 12, "points": -1, "minutes": 5, "playing": False},
                 ],
             },
         )
