@@ -481,10 +481,31 @@
                             <small>Kick-off, home or away, and official Fixture Difficulty Rating at a glance · tap a match for its FPL highlights</small>
                         </div>
                     </div>
-                    <span class="fixture-source">OFFICIAL / FIXTURES</span>
+                    <div class="view-switcher" role="group" aria-label="Fixtures view">
+                        <button class="fixture-view-button active" type="button" data-fixture-view="rail"
+                            aria-pressed="true">This Gameweek</button>
+                        <button class="fixture-view-button" type="button" data-fixture-view="grid"
+                            aria-pressed="false">Next 6 GWs</button>
+                    </div>
                 </div>
                 <div class="fixture-rail" id="fixture-rail" tabindex="0" role="region" aria-label="Premier League fixtures, scrolls sideways">
                     <div class="rail-loading">Loading Premier League fixtures…</div>
+                </div>
+                <div class="fixture-grid" id="fixture-grid" hidden>
+                    <div class="fixture-grid-tools">
+                        <p class="fixture-grid-note">Each club's opponents, home (H) or away (A), coloured by its
+                            official FDR. Easiest run ranks by average FDR; a blank Gameweek counts as 5.</p>
+                        <div class="view-switcher" role="group" aria-label="Sort clubs">
+                            <button class="fixture-sort-button active" type="button" data-fixture-sort="easiest"
+                                aria-pressed="true">Easiest run</button>
+                            <button class="fixture-sort-button" type="button" data-fixture-sort="club"
+                                aria-pressed="false">Club A–Z</button>
+                        </div>
+                    </div>
+                    <div class="fixture-grid-shell" id="fixture-grid-shell" tabindex="0" role="region"
+                        aria-label="Fixture difficulty by club and Gameweek, scrolls sideways">
+                        <div class="rail-loading">Loading the next six Gameweeks…</div>
+                    </div>
                 </div>
             </section>
 

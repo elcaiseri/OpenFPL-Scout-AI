@@ -1403,3 +1403,92 @@ test('live points that arrive also score the rated team on screen', async () => 
     assert.equal(app.document.getElementById('rating-live-points').textContent, '14');
     assert.deepEqual([...app.appState.liveFinishedTeams.get(1)], []);
 });
+
+function seasonFixtures() {
+    const clubs = {
+        ARS: { id: 1, name: 'Arsenal', short_name: 'ARS' },
+        BRE: { id: 2, name: 'Brentford', short_name: 'BRE' },
+        CHE: { id: 3, name: 'Chelsea', short_name: 'CHE' },
+        DER: { id: 4, name: 'Derby & Co', short_name: 'DER' }
+    };
+    const fixture = (id, gameweek, home, away, homeDifficulty, awayDifficulty) => ({
+        id, gameweek, kickoff_time: `2026-08-${10 + id}T15:00:00Z`, started: false, finished: false,
+        home_team: { ...clubs[home], difficulty: homeDifficulty },
+        away_team: { ...clubs[away], difficulty: awayDifficulty }
+    });
+    return [
+        fixture(1, 1, 'ARS', 'BRE', 2, 4),
+        fixture(2, 1, 'CHE', 'DER', 3, 3),
+        // Chelsea and Derby blank in Gameweek 2.
+        fixture(3, 2, 'BRE', 'ARS', 2, 5),
+        // Arsenal play twice in Gameweek 3, at home first.
+        fixture(5, 3, 'DER', 'ARS', 4, 2),
+        fixture(4, 3, 'ARS', 'CHE', 1, 5),
+        // Outside the six-Gameweek window from Gameweek 1.
+        fixture(6, 7, 'ARS', 'DER', 1, 1)
+    ];
+}
+
+const gridClubs = html => Array.from(html.matchAll(/<th scope="row"><strong>(\w+)/g), match => match[1]);
+
+test('the fixture grid shows six Gameweeks of each club, blanks and doubles, easiest run first', async () => {
+    const requested = [];
+    const app = loadApp(async url => {
+        requested.push(url);
+        return response({ results: seasonFixtures() });
+    });
+    app.appState.currentGameweek = 1;
+    const shell = app.document.getElementById('fixture-grid-shell');
+
+    await app.fixtureGrid.show('grid');
+
+    assert.deepEqual(requested, ['/api/fpl/fixtures']);
+    assert.equal(app.document.getElementById('fixture-grid').hidden, false);
+    assert.equal(app.document.getElementById('fixture-rail').hidden, true);
+    const html = shell.innerHTML;
+    assert.deepEqual(Array.from(html.matchAll(/<th scope="col">GW(\d+)/g), match => Number(match[1])), [1, 2, 3, 4, 5, 6]);
+    // Average FDR, a blank counting 5: ARS 25/7, BRE 26/6, DER 27/6, CHE 28/6.
+    assert.deepEqual(gridClubs(html), ['ARS', 'BRE', 'DER', 'CHE']);
+    const arsenal = html.split('<tr>').find(row => row.includes('<strong>ARS'));
+    assert.match(arsenal, /data-fixture="4"[\s\S]*>CHE<small>H<\/small>[\s\S]*data-fixture="5"[\s\S]*>DER<small>A<\/small>/);
+    assert.match(arsenal, /fdr-cell fdr-5[^>]*data-fixture="3"/);
+    assert.match(arsenal, /<td class="fdr-average">3\.6<\/td>/);
+    assert.doesNotMatch(html, /data-fixture="6"/);
+    const chelsea = html.split('<tr>').find(row => row.includes('<strong>CHE'));
+    assert.equal((chelsea.match(/fdr-blank/g) || []).length, 4);
+    assert.match(html, /Derby &amp; Co/);
+
+    app.fixtureGrid.sortBy('club');
+    assert.deepEqual(gridClubs(shell.innerHTML), ['ARS', 'BRE', 'CHE', 'DER']);
+
+    // Back to the rail and again: the season's fixtures are read once.
+    await app.fixtureGrid.show('rail');
+    assert.equal(app.document.getElementById('fixture-rail').hidden, false);
+    await app.fixtureGrid.show('grid');
+    assert.equal(requested.length, 1);
+});
+
+test('the grid follows the Gameweek on screen, and its cells open the match sheet', async () => {
+    const app = loadApp(async () => response({ results: seasonFixtures() }));
+    app.appState.currentGameweek = 2;
+    await app.fixtureGrid.show('grid');
+    const shell = app.document.getElementById('fixture-grid-shell');
+    assert.deepEqual(Array.from(shell.innerHTML.matchAll(/<th scope="col">GW(\d+)/g), match => Number(match[1])), [2, 3, 4, 5, 6, 7]);
+    assert.match(shell.innerHTML, /data-fixture="6"/);
+
+    // Fixture 6 is not in this Gameweek's rail, but the grid knows it.
+    app.dashboardRenderer.fixtures([]);
+    await app.fixtureSummary.open('6');
+    assert.equal(app.document.getElementById('fixture-dialog-title').textContent, 'ARS v DER');
+});
+
+test('a fixture grid that cannot load says so, and the rail is not touched', async () => {
+    const app = loadApp(async () => response({ detail: 'Upstream unavailable' }, 400));
+    const rail = app.document.getElementById('fixture-rail');
+    rail.innerHTML = 'rail';
+
+    await app.fixtureGrid.show('grid');
+
+    assert.match(app.document.getElementById('fixture-grid-shell').innerHTML, /could not load/);
+    assert.equal(rail.innerHTML, 'rail');
+});

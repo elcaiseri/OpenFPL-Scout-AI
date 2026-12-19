@@ -3977,3 +3977,164 @@ button.fixture-card:active {
     font-size: 0.68rem;
     font-weight: 700;
 }
+
+/* Section 04's view switch, and the fixture grid: each club's next six
+   Gameweeks coloured by official FDR. */
+.fixture-view-button,
+.fixture-sort-button {
+    min-height: 44px;
+    padding: 7px 12px;
+    cursor: pointer;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.62rem;
+    font-weight: 900;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    touch-action: manipulation;
+}
+
+.fixture-view-button,
+.fixture-sort-button {
+    white-space: nowrap;
+}
+
+/* On a phone the view switch drops under the heading rather than squeeze it. */
+.fixture-section .section-heading {
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.fixture-view-button.active,
+.fixture-sort-button.active {
+    color: var(--ink-950);
+    background: var(--lime);
+}
+
+.fixture-grid-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    margin-bottom: 12px;
+}
+
+.fixture-grid-note {
+    max-width: 62ch;
+    color: var(--muted);
+    font-size: 0.72rem;
+}
+
+.fixture-grid-shell {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overscroll-behavior-inline: contain;
+}
+
+.fdr-grid {
+    width: 100%;
+    min-width: 620px;
+    border-collapse: separate;
+    border-spacing: 4px;
+    font-size: 0.7rem;
+}
+
+.fdr-grid thead th {
+    padding: 8px 4px 4px;
+    color: var(--muted);
+    font-size: 0.58rem;
+    font-weight: 900;
+    letter-spacing: 0.06em;
+    text-align: center;
+}
+
+.fdr-grid tbody th {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    width: 132px;
+    min-width: 92px;
+    padding: 4px 10px 4px 8px;
+    text-align: left;
+    background: var(--ink-900);
+}
+
+.fdr-grid thead th:first-child {
+    text-align: left;
+    padding-left: 8px;
+}
+
+.fdr-grid tbody th strong,
+.fdr-grid tbody th small {
+    display: block;
+}
+
+.fdr-grid tbody th small {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.55rem;
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fdr-grid td {
+    padding: 0;
+    vertical-align: middle;
+}
+
+.fdr-stack {
+    display: grid;
+    gap: 3px;
+}
+
+.fdr-cell {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 3px;
+    width: 100%;
+    min-height: 40px;
+    padding: 6px 4px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.66rem;
+    font-weight: 900;
+    border: 0;
+    border-radius: 7px;
+    touch-action: manipulation;
+}
+
+.fdr-stack .fdr-cell {
+    min-height: 0;
+}
+
+.fdr-stack .fdr-cell:only-child {
+    min-height: 40px;
+}
+
+.fdr-cell small {
+    font-size: 0.52rem;
+    opacity: 0.75;
+}
+
+.fdr-blank {
+    display: grid;
+    min-height: 40px;
+    color: rgba(255, 255, 255, 0.4);
+    font-size: 0.58rem;
+    font-weight: 800;
+    border: 1px dashed var(--line);
+    border-radius: 7px;
+    place-items: center;
+}
+
+.fdr-average {
+    width: 48px;
+    color: var(--muted);
+    font-weight: 900;
+    text-align: center;
+}

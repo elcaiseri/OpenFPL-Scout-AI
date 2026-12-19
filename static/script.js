@@ -12,6 +12,8 @@ const CONFIG = {
     // A match summary opened again within a minute is not read again; a
     // finished one never is.
     fixtureSummaryMaxAgeMs: 60000,
+    // The fixture grid's window: the Gameweek on screen and the five after.
+    fixtureGridWeeks: 6,
     retryStatuses: [429, 500, 502, 503, 504],
     // Squad and team-rating reads can run full model inference. They wait as
     // long as the server takes, and only a gateway or cold-start failure
@@ -25,6 +27,7 @@ const CONFIG = {
         teamRating: (entryId, gameweek) => `/api/scout/team-rating?entry_id=${entryId}&gameweek=${gameweek}`,
         events: '/api/fpl/gameweeks',
         fixtures: gameweek => `/api/fpl/fixtures?gameweek=${gameweek}`,
+        allFixtures: '/api/fpl/fixtures',
         livePoints: gameweek => `/api/fpl/gameweeks/${gameweek}/live-points`,
         fixtureHighlights: fixtureId => `/api/fpl/fixtures/${fixtureId}/highlights`
     }
@@ -90,6 +93,13 @@ const appState = {
     shownFixtures: new Map(),
     fixtureSummaries: new Map(),
     fixtureSummaryToken: 0,
+    // Section 04 shows this Gameweek's rail or the fixture grid, whose
+    // season fixtures load once, when it is first opened.
+    fixtureView: 'rail',
+    fixtureSort: 'easiest',
+    allFixtures: null,
+    allFixturesTimestamp: 0,
+    allFixturesPromise: null,
     countdownTimer: null
 };
 
@@ -329,6 +339,8 @@ const utils = {
         appState.ratingCache.clear();
         appState.eventsCache = null;
         appState.eventsTimestamp = 0;
+        appState.allFixtures = null;
+        appState.allFixturesTimestamp = 0;
     }
 };
 
@@ -376,7 +388,8 @@ const dom = new Proxy({}, {
             fixtureDialogKicker: 'fixture-dialog-kicker', fixtureDialogTitle: 'fixture-dialog-title',
             fixtureDialogMeta: 'fixture-dialog-meta', fixtureHighlights: 'fixture-highlights',
             ratingLive: 'rating-live', ratingLivePoints: 'rating-live-points',
-            ratingLiveNote: 'rating-live-note'
+            ratingLiveNote: 'rating-live-note',
+            fixtureGrid: 'fixture-grid', fixtureGridShell: 'fixture-grid-shell'
         };
         return document.getElementById(ids[property] || property);
     }
@@ -654,6 +667,7 @@ const dashboardRenderer = {
         this.pulse(data);
         this.statistics(data.scout_team);
         this.fixtures(data.fixtures, data.fixturesAvailable, data.fixturesLoading);
+        fixtureGrid.render();
         this.squad(data.scout_team);
         dom.signalState.textContent = 'Projections ready';
         dom.sourceState.textContent = 'Official data';
@@ -1095,7 +1109,7 @@ const fixtureSummary = {
     },
 
     async open(fixtureId) {
-        const fixture = appState.shownFixtures.get(String(fixtureId));
+        const fixture = appState.shownFixtures.get(String(fixtureId)) || fixtureGrid.find(fixtureId);
         if (!fixture) return;
         const token = ++appState.fixtureSummaryToken;
         this.header(fixture);
@@ -1199,6 +1213,151 @@ const managerLive = {
             viceCaptain: Boolean(armband && armband === vice),
             played: counted.filter(player => live(player)).length
         };
+    }
+};
+
+// Every club's next six Gameweeks at a glance: opponents, home or away, and
+// the official FDR, as FPL managers plan transfers and chips. Cells open the
+// same match sheet as the rail.
+const fixtureGrid = {
+    async load(force = false) {
+        const fresh = appState.allFixtures
+            && Date.now() - appState.allFixturesTimestamp < CONFIG.cacheExpiry;
+        if (fresh && !force) return appState.allFixtures;
+        if (!appState.allFixturesPromise) {
+            appState.allFixturesPromise = utils.fetchJson(CONFIG.endpoints.allFixtures).then(payload => {
+                if (!Array.isArray(payload?.results)) throw new Error('Invalid fixtures response');
+                appState.allFixtures = payload.results;
+                appState.allFixturesTimestamp = Date.now();
+                return appState.allFixtures;
+            }).finally(() => {
+                appState.allFixturesPromise = null;
+            });
+        }
+        return appState.allFixturesPromise;
+    },
+
+    find(fixtureId) {
+        return (appState.allFixtures || []).find(fixture => String(fixture.id) === String(fixtureId)) || null;
+    },
+
+    gameweeks(start = appState.currentGameweek) {
+        const first = Math.max(1, Number(start) || 1);
+        return Array.from({ length: CONFIG.fixtureGridWeeks }, (_, index) => first + index)
+            .filter(gameweek => gameweek <= 38);
+    },
+
+    // One row per club: its fixtures in each Gameweek of the window, and
+    // the average FDR the "Easiest run" order uses. A blank Gameweek
+    // counts as 5, as it scores nothing.
+    rows(fixtures, gameweeks) {
+        const clubs = new Map();
+        fixtures.forEach(fixture => [fixture.home_team, fixture.away_team].forEach(team => {
+            if (team?.id !== undefined && team?.id !== null && !clubs.has(Number(team.id))) {
+                clubs.set(Number(team.id), team);
+            }
+        }));
+        const inWindow = fixtures.filter(fixture => gameweeks.includes(Number(fixture.gameweek)));
+        return [...clubs.entries()].map(([id, club]) => {
+            const cells = gameweeks.map(gameweek => inWindow
+                .filter(fixture => Number(fixture.gameweek) === gameweek
+                    && (Number(fixture.home_team?.id) === id || Number(fixture.away_team?.id) === id))
+                .sort((a, b) => String(a.kickoff_time || '').localeCompare(String(b.kickoff_time || '')))
+                .map(fixture => {
+                    const home = Number(fixture.home_team?.id) === id;
+                    const side = home ? fixture.home_team : fixture.away_team;
+                    return {
+                        fixture,
+                        home,
+                        opponent: (home ? fixture.away_team : fixture.home_team) || {},
+                        difficulty: utils.number(side?.difficulty)
+                    };
+                }));
+            const values = cells.flatMap(cell => cell.length
+                ? cell.map(item => item.difficulty ?? 3) : [5]);
+            const average = values.reduce((sum, value) => sum + value, 0) / values.length;
+            return { club, cells, average };
+        });
+    },
+
+    sorted(rows) {
+        const name = row => String(row.club.name || row.club.short_name || '');
+        return [...rows].sort((a, b) => appState.fixtureSort === 'club'
+            ? name(a).localeCompare(name(b))
+            : a.average - b.average || name(a).localeCompare(name(b)));
+    },
+
+    cell(club, items, gameweek) {
+        if (!items.length) return '<td><span class="fdr-blank">Blank</span></td>';
+        return `<td><div class="fdr-stack">${items.map(item => {
+            const opponent = item.opponent.short_name || utils.teamCode(item.opponent.name);
+            const venue = item.home ? 'H' : 'A';
+            const label = `${club.short_name || club.name}: ${item.opponent.name || opponent} ${item.home ? 'at home' : 'away'}, `
+                + `Gameweek ${gameweek}, FDR ${item.difficulty ?? 'unknown'}`;
+            return `<button class="fdr-cell fdr-${item.difficulty || 0}" type="button"
+                data-fixture="${utils.escapeHtml(item.fixture.id)}" aria-haspopup="dialog"
+                aria-label="${utils.escapeHtml(label)}">${utils.escapeHtml(opponent)}<small>${venue}</small></button>`;
+        }).join('')}</div></td>`;
+    },
+
+    render() {
+        if (appState.fixtureView !== 'grid') return;
+        if (!appState.allFixtures) {
+            dom.fixtureGridShell.innerHTML = '<div class="rail-loading">Loading the next six Gameweeks…</div>';
+            return;
+        }
+        const gameweeks = this.gameweeks();
+        const rows = this.sorted(this.rows(appState.allFixtures, gameweeks));
+        if (!rows.length) {
+            dom.fixtureGridShell.innerHTML = '<div class="rail-loading">No Premier League fixtures have been published yet.</div>';
+            return;
+        }
+        dom.fixtureGridShell.innerHTML = `
+            <table class="fdr-grid">
+                <caption class="sr-only">Fixture difficulty for each club, Gameweeks ${gameweeks[0]} to ${gameweeks.at(-1)}</caption>
+                <thead><tr><th scope="col">Club</th>${gameweeks.map(gameweek => `<th scope="col">GW${gameweek}</th>`).join('')}<th scope="col" title="Average FDR, a blank Gameweek counting as 5">Avg</th></tr></thead>
+                <tbody>${rows.map(row => `
+                    <tr>
+                        <th scope="row"><strong>${utils.escapeHtml(row.club.short_name || utils.teamCode(row.club.name))}</strong><small>${utils.escapeHtml(row.club.name || '')}</small></th>
+                        ${row.cells.map((items, index) => this.cell(row.club, items, gameweeks[index])).join('')}
+                        <td class="fdr-average">${row.average.toFixed(1)}</td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>`;
+    },
+
+    async show(view) {
+        appState.fixtureView = view === 'grid' ? 'grid' : 'rail';
+        const grid = appState.fixtureView === 'grid';
+        dom.fixtureRail.hidden = grid;
+        dom.fixtureGrid.hidden = !grid;
+        document.querySelectorAll('[data-fixture-view]').forEach(button => {
+            const active = button.dataset.fixtureView === appState.fixtureView;
+            button.classList.toggle('active', active);
+            button.setAttribute('aria-pressed', String(active));
+        });
+        if (!grid) return;
+        this.render();
+        try {
+            await this.load();
+        } catch (error) {
+            console.warn('Season fixtures unavailable:', error);
+            if (appState.fixtureView === 'grid' && !appState.allFixtures) {
+                dom.fixtureGridShell.innerHTML = '<div class="rail-loading error-inline">The fixture grid could not load. Try again in a moment.</div>';
+            }
+            return;
+        }
+        this.render();
+    },
+
+    sortBy(key) {
+        appState.fixtureSort = key === 'club' ? 'club' : 'easiest';
+        document.querySelectorAll('[data-fixture-sort]').forEach(button => {
+            const active = button.dataset.fixtureSort === appState.fixtureSort;
+            button.classList.toggle('active', active);
+            button.setAttribute('aria-pressed', String(active));
+        });
+        this.render();
     }
 };
 
@@ -1763,8 +1922,11 @@ const interactions = {
         dom.refreshButton.disabled = true;
         appState.dashboardCache.delete(appState.currentGameweek);
         appState.eventsCache = null;
+        // The grid keeps the season's fixtures until they are read again.
+        appState.allFixturesTimestamp = 0;
         try {
             await gameweekManager.load(appState.currentGameweek, true);
+            if (appState.fixtureView === 'grid') await fixtureGrid.show('grid');
         } finally {
             dom.refreshButton.classList.remove('refreshing');
             dom.refreshButton.disabled = false;
@@ -1806,6 +1968,12 @@ const interactions = {
             link.addEventListener('click', () => this.openSquadMode(link.dataset.squadModeLink));
         });
         dom.transfersToggle.addEventListener('click', () => teamRating.toggleTransfers());
+        document.querySelectorAll('[data-fixture-view]').forEach(button => {
+            button.addEventListener('click', () => fixtureGrid.show(button.dataset.fixtureView));
+        });
+        document.querySelectorAll('[data-fixture-sort]').forEach(button => {
+            button.addEventListener('click', () => fixtureGrid.sortBy(button.dataset.fixtureSort));
+        });
         dom.shareRating.addEventListener('click', () => {
             const rating = appState.ratingData;
             if (!rating) return;
@@ -1912,6 +2080,7 @@ window.FPLScoutApp = {
     liveScores,
     managerLive,
     fixtureSummary,
+    fixtureGrid,
     teamRating,
     recentTeams,
     savedSquad,
