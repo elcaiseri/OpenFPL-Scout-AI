@@ -66,7 +66,16 @@ class StaticCachingTests(unittest.TestCase):
         self.assertIn(
             f'src="/static/script.js?v={content_version("static/script.js")}"', page
         )
-        self.assertNotRegex(page, re.compile(r'"/static/(style\.css|script\.js)"'))
+        # The Christmas styles are named for script.js, not linked: they load
+        # only while the festive look is on.
+        self.assertIn(
+            f'data-styles="/static/festive.css?v={content_version("static/festive.css")}"',
+            page,
+        )
+        self.assertNotRegex(page, r'<link[^>]*festive\.css')
+        self.assertNotRegex(
+            page, re.compile(r'"/static/(style\.css|script\.js|festive\.css)"')
+        )
 
     def test_static_files_are_revalidated_with_their_etag(self):
         status, headers, body = get("/static/script.js")
