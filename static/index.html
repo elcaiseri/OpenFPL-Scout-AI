@@ -293,6 +293,10 @@
                         <div class="stat-topline"><span class="stat-icon">xPts</span><small>01</small></div>
                         <div class="stat-value" id="total-points" aria-label="Projected Gameweek points: best starting XI plus captain">—</div>
                         <div class="stat-label">Projected Gameweek points · best XI + captain</div>
+                        <div class="stat-live" id="live-total" hidden>
+                            <span class="live-dot" aria-hidden="true"></span>Live
+                            <strong id="live-total-points">0</strong> pts so far
+                        </div>
                     </article>
                     <article class="stat-card">
                         <div class="stat-topline"><span class="stat-icon crown-icon">C</span><small
@@ -668,6 +672,11 @@
         <div class="dialog-score">
             <strong id="dialog-points">0.00</strong>
             <span>Expected<br>points</span>
+            <span class="dialog-live" id="dialog-live" hidden>
+                <span class="live-dot" aria-hidden="true"></span>
+                <strong id="dialog-live-points">0</strong>
+                <span>Live<br>points</span>
+            </span>
         </div>
         <dl class="dialog-details">
             <div>

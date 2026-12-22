@@ -202,6 +202,7 @@ class FPLScout:
             history_cache_ttl=int(
                 official_config.get("history_cache_ttl_seconds", 900)
             ),
+            live_cache_ttl=int(official_config.get("live_cache_ttl_seconds", 60)),
             max_workers=int(official_config.get("max_workers", 8)),
         )
         if fixture_provider is None:

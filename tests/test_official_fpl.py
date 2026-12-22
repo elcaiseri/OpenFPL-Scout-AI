@@ -1,3 +1,4 @@
+import time
 import unittest
 from urllib.parse import urlparse
 
@@ -359,6 +360,60 @@ class OfficialFPLClientTests(unittest.TestCase):
         self.assertEqual(result["elements"][0]["web_name"], "Player")
         self.assertEqual(result["elements"][0]["team_name"], "Manchester United")
         self.assertEqual(result["elements"][0]["stats"]["total_points"], 6)
+
+    def test_live_points_list_only_players_who_have_played(self):
+        live = {
+            "elements": [
+                {
+                    "id": 10,
+                    "stats": {"minutes": 90, "total_points": 6},
+                    "explain": [{"fixture": 1, "stats": []}],
+                },
+                # Played and scored nothing: kept, so the page shows 0.
+                {
+                    "id": 11,
+                    "stats": {"minutes": 30, "total_points": 0},
+                    "explain": [{"fixture": 2, "stats": []}],
+                },
+                # Booked off the bench, a negative score still shows.
+                {"id": 12, "stats": {"minutes": 5, "total_points": -1}},
+                # Not played yet: left out rather than shown as 0.
+                {"id": 13, "stats": {"minutes": 0, "total_points": 0}},
+                {"id": 14, "stats": {}},
+            ]
+        }
+        fixtures = [
+            # Full time, bonus still provisional: no longer in play.
+            {"id": 1, "started": True, "finished": False, "finished_provisional": True},
+            {"id": 2, "started": True, "finished": False, "finished_provisional": False},
+            {"id": 3, "started": False, "finished": False, "finished_provisional": False},
+        ]
+        session = FakeSession({"event/1/live/": live, "fixtures/?event=1": fixtures})
+        client = OfficialFPLClient(session=session, live_cache_ttl=60)
+
+        result = client.live_points(1)
+
+        self.assertEqual(
+            result,
+            {
+                "gameweek": 1,
+                "players": [
+                    {"id": 10, "points": 6, "minutes": 90, "playing": False},
+                    {"id": 11, "points": 0, "minutes": 30, "playing": True},
+                    {"id": 12, "points": -1, "minutes": 5, "playing": False},
+                ],
+            },
+        )
+        # Live scoring is kept for a minute, not the season data's five.
+        remaining = client._cache["event/1/live/"].expires_at - time.monotonic()
+        self.assertLessEqual(remaining, 60)
+        self.assertGreater(remaining, 50)
+
+    def test_live_points_reject_an_invalid_payload(self):
+        client = OfficialFPLClient(session=FakeSession({"event/1/live/": {}}))
+
+        with self.assertRaises(OfficialFPLAPIError):
+            client.live_points(1)
 
     def test_maps_manager_profile_and_transfers(self):
         manager = {

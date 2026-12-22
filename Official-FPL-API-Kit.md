@@ -26,6 +26,7 @@ this kit require `Authorization: Bearer <API_TOKEN>`.
 | `GET /api/fpl/gameweeks` | `/bootstrap-static/` | All 38 mapped events |
 | `GET /api/fpl/gameweeks/status` | `/event-status/` | Bonus processing and league update state |
 | `GET /api/fpl/gameweeks/{gameweek}/live` | `/event/{gameweek}/live/` | Live points and explanations enriched with player identity |
+| `GET /api/fpl/gameweeks/{gameweek}/live-points` | `/event/{gameweek}/live/`, `/fixtures/?event={gameweek}` | Public and compact: id, points, minutes and whether his match is in play (`playing`) for each player who has played; players yet to play are left out |
 | `GET /api/fpl/dream-team` | `/dream-team/` | Season dream team when officially published |
 | `GET /api/fpl/gameweeks/{gameweek}/dream-team` | `/dream-team/{gameweek}/` | Gameweek dream team when published |
 

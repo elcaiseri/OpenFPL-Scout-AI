@@ -6,6 +6,9 @@ const CONFIG = {
     requestRetries: 2,
     retryDelayMs: 500,
     requestTimeoutMs: 30000,
+    // Live points move during matches; FPL's own feed updates about once a
+    // minute, so a live Gameweek is checked again at that pace.
+    livePollMs: 60000,
     retryStatuses: [429, 500, 502, 503, 504],
     // Squad and team-rating reads can run full model inference. They wait as
     // long as the server takes, and only a gateway or cold-start failure
@@ -18,7 +21,8 @@ const CONFIG = {
         refresh: gameweek => `/api/scout/refresh?gameweek=${gameweek}`,
         teamRating: (entryId, gameweek) => `/api/scout/team-rating?entry_id=${entryId}&gameweek=${gameweek}`,
         events: '/api/fpl/gameweeks',
-        fixtures: gameweek => `/api/fpl/fixtures?gameweek=${gameweek}`
+        fixtures: gameweek => `/api/fpl/fixtures?gameweek=${gameweek}`,
+        livePoints: gameweek => `/api/fpl/gameweeks/${gameweek}/live-points`
     }
 };
 
@@ -67,6 +71,13 @@ const appState = {
     // The List view's order: a column and a direction.
     tableSort: { key: 'xpts', direction: 'desc' },
     tableRows: [],
+    // The squad on the pitch and its subtitle, drawn again when live points
+    // arrive.
+    shownSquad: null,
+    // Live points by Gameweek: a Map of player id → { points, minutes } that
+    // holds only players who have played.
+    livePoints: new Map(),
+    liveTimer: null,
     countdownTimer: null
 };
 
@@ -129,11 +140,17 @@ const utils = {
     // goalkeeper, 3–5 defenders, 2–5 midfielders, 1–3 forwards — plus the
     // armband, which doubles its top projection. Null without a legal XI.
     bestLineupPoints(players) {
+        const best = this.bestLineup(players);
+        return best && best.base + best.captain;
+    },
+
+    // The XI behind bestLineupPoints: its players, their projected total
+    // (base), and the armband's projection (captain) and player.
+    bestLineup(players) {
+        const projection = player => Math.max(0, this.number(player.expected_points, 0));
         const byPosition = { GK: [], DEF: [], MID: [], FWD: [] };
-        players.forEach(player => {
-            byPosition[this.positionCode(player)]?.push(Math.max(0, this.number(player.expected_points, 0)));
-        });
-        Object.values(byPosition).forEach(points => points.sort((a, b) => b - a));
+        players.forEach(player => byPosition[this.positionCode(player)]?.push(player));
+        Object.values(byPosition).forEach(group => group.sort((a, b) => projection(b) - projection(a)));
         let best = null;
         for (let defenders = 3; defenders <= 5; defenders += 1) {
             for (let midfielders = 2; midfielders <= 5; midfielders += 1) {
@@ -142,11 +159,29 @@ const utils = {
                 const counts = { GK: 1, DEF: defenders, MID: midfielders, FWD: forwards };
                 if (Object.entries(counts).some(([code, count]) => byPosition[code].length < count)) continue;
                 const lineup = Object.entries(counts).flatMap(([code, count]) => byPosition[code].slice(0, count));
-                const base = lineup.reduce((sum, points) => sum + points, 0);
-                if (best === null || base > best.base) best = { base, captain: Math.max(...lineup) };
+                const base = lineup.reduce((sum, player) => sum + projection(player), 0);
+                if (best === null || base > best.base) {
+                    const captain = lineup.reduce((top, player) => projection(player) > projection(top) ? player : top);
+                    best = { base, captain: projection(captain), players: lineup, captainPlayer: captain };
+                }
             }
         }
-        return best && best.base + best.captain;
+        return best;
+    },
+
+    // A player's live FPL points in the Gameweek on screen, or null when he
+    // has not played (yet), so the page shows nothing rather than 0.
+    livePoints(player) {
+        const points = appState.livePoints.get(Number(appState.currentGameweek));
+        const entry = points?.get(Number(player?.id));
+        return entry ? entry.points : null;
+    },
+
+    // Whether one of his matches is in play right now, so his score can
+    // still move: false once it is over, and for anyone yet to play.
+    livePlaying(player) {
+        const points = appState.livePoints.get(Number(appState.currentGameweek));
+        return points?.get(Number(player?.id))?.playing === true;
     },
 
     // A published FPL pick carries its slot: 1–11 start, 12–15 are the bench
@@ -329,7 +364,9 @@ const dom = new Proxy({}, {
             dialogFixture: 'dialog-fixture', dialogVenue: 'dialog-venue',
             dialogPrice: 'dialog-price', dialogOwnership: 'dialog-ownership',
             dialogTotalPoints: 'dialog-total-points', dialogRole: 'dialog-role',
-            dialogNews: 'dialog-news'
+            dialogNews: 'dialog-news', dialogLive: 'dialog-live',
+            dialogLivePoints: 'dialog-live-points',
+            liveTotal: 'live-total', liveTotalPoints: 'live-total-points'
         };
         return document.getElementById(ids[property] || property);
     }
@@ -539,14 +576,23 @@ const playerRenderer = {
         const opponentCode = utils.escapeHtml(utils.opponentCode(player.opponent_team_name));
         const venue = utils.venueCode(player);
         const roleClass = player.role ? ` ${utils.escapeHtml(player.role)}` : '';
+        // Once he has played, a player's live points take the price's place:
+        // the Gameweek's deadline has passed, so its prices no longer matter.
+        // A player whose match is in play is lit up apart from those whose
+        // match is over: his score can still move.
+        const live = utils.livePoints(player);
+        const playing = live !== null && utils.livePlaying(player);
+        const liveClass = live === null ? '' : playing ? ' has-live is-playing' : ' has-live';
+        const liveLabel = live === null ? ''
+            : `, ${live} live points${playing ? ', playing now' : ''}`;
         const availability = player.status_info.className !== 'available'
             ? `<span class="card-alert ${player.status_info.className}" title="${player.status_info.label}">!</span>`
             : '';
 
         return `
-            <button class="player-card${roleClass}" type="button"
+            <button class="player-card${roleClass}${liveClass}" type="button"
                 data-player="${this.dataAttribute(player)}"
-                aria-label="${name}, ${player.expected_points.toFixed(2)} expected points (xPts)">
+                aria-label="${name}, ${player.expected_points.toFixed(2)} expected points (xPts)${liveLabel}">
                 ${this.roleBadge(player)}${availability}
                 <div class="card-position">${player.position_code}</div>
                 <div class="player-name">${name}</div>
@@ -556,7 +602,9 @@ const playerRenderer = {
                     <span class="label-full">${opponent}</span><span class="label-code">${opponentCode}</span>
                 </div>
                 <div class="card-bottom">
-                    <span class="card-price">${utils.money(player.price)}</span>
+                    ${live === null
+                        ? `<span class="card-price">${utils.money(player.price)}</span>`
+                        : `<span class="live-points" title="${playing ? 'Live FPL points · playing now' : 'Live FPL points'}">${playing ? '<i class="live-dot" aria-hidden="true"></i>' : ''}${live}<small> pts</small></span>`}
                     <span class="expected-points">${player.expected_points.toFixed(2)}</span>
                 </div>
             </button>`;
@@ -570,6 +618,8 @@ const playerRenderer = {
             ? `<span class="table-role ${player.role}">${player.role === 'captain' ? 'C' : 'VC'}</span>`
             : '';
         const bench = utils.isBench(player) ? '<span class="table-role bench">SUB</span>' : '';
+        const live = utils.livePoints(player);
+        const playing = live !== null && utils.livePlaying(player);
         // On a phone the list drops to player, fixture and xPts, so position,
         // club code and any availability flag ride under the name instead.
         const flag = status.className !== 'available'
@@ -589,7 +639,7 @@ const playerRenderer = {
                 <td>${utils.money(player.price)}</td>
                 <td>${utils.percentage(player.selected_by_percent)}</td>
                 <td><span class="status-pill ${status.className}"><i></i>${status.label}</span></td>
-                <td><strong class="table-xpts">${player.expected_points.toFixed(2)}</strong></td>
+                <td>${live === null ? '' : `<span class="table-live${playing ? ' is-playing' : ''}" title="${playing ? 'Live FPL points · playing now' : 'Live FPL points'}">${playing ? '<i class="live-dot" aria-hidden="true"></i>' : ''}${live} pts</span>`}<strong class="table-xpts">${player.expected_points.toFixed(2)}</strong></td>
             </tr>`;
     }
 };
@@ -673,6 +723,19 @@ const dashboardRenderer = {
             : '— xPts';
         dom.squadValue.textContent = value ? `£${value.toFixed(1)}m` : '—';
         dom.differentialCount.textContent = String(differentialCount);
+        this.liveTotal(players);
+    },
+
+    // The same best XI and armband as the projection, scored live: shown
+    // once one of its players has played.
+    liveTotal(players) {
+        const lineup = Array.isArray(players) ? utils.bestLineup(players) : null;
+        const played = lineup?.players.filter(player => utils.livePoints(player) !== null) || [];
+        dom.liveTotal.hidden = !played.length;
+        if (!played.length) return;
+        const total = played.reduce((sum, player) => sum + utils.livePoints(player), 0)
+            + (utils.livePoints(lineup.captainPlayer) ?? 0);
+        dom.liveTotalPoints.textContent = String(total);
     },
 
     fixtures(fixtures, available = true, loading = false) {
@@ -748,8 +811,13 @@ const dashboardRenderer = {
                 <div class="formation-line formation-bench">${bench.map(player => playerRenderer.card(player)).join('')}</div>
             </div>` : '';
         dom.pitch.innerHTML = lines + benchLine;
-        dom.pitch.classList.remove('fade-in');
-        requestAnimationFrame(() => dom.pitch.classList.add('fade-in'));
+        appState.shownSquad = { players, options };
+        // Live points redraw the same squad every minute; it fades in only
+        // when it first appears.
+        if (options.animate !== false) {
+            dom.pitch.classList.remove('fade-in');
+            requestAnimationFrame(() => dom.pitch.classList.add('fade-in'));
+        }
         this.fitNames();
 
         // Each row keeps its xPts rank, whichever column the list is sorted by.
@@ -822,6 +890,8 @@ const dashboardRenderer = {
     // does not jump when the real cards arrive.
     loading(message = 'Projecting the Gameweek…') {
         dom.modelVersion.hidden = true;
+        dom.liveTotal.hidden = true;
+        appState.shownSquad = null;
         const placeholders = [2, 5, 5, 3].map(count => `
             <div class="formation-line placeholder-line" aria-hidden="true">${
                 '<span class="player-card placeholder"></span>'.repeat(count)
@@ -838,6 +908,8 @@ const dashboardRenderer = {
 
     error(message) {
         dom.modelVersion.hidden = true;
+        dom.liveTotal.hidden = true;
+        appState.shownSquad = null;
         dom.pitch.innerHTML = `
             <div class="error" role="alert">
                 <strong>Scout temporarily unavailable</strong>
@@ -889,6 +961,61 @@ const tableSorting = {
             : (this.ascendingFirst.has(key) ? 'asc' : 'desc');
         appState.tableSort = { key, direction };
         dashboardRenderer.table();
+    }
+};
+
+// Live FPL points for the Gameweek on screen. They exist once its deadline
+// has passed, and change while its matches are played, so an unfinished
+// Gameweek is checked again every minute while the page is visible. A player
+// who has not played is absent from the feed and shows no score at all.
+const liveScores = {
+    start(gameweek) {
+        this.stop();
+        if (!utils.deadlinePassed(gameweek)) return;
+        this.load(gameweek);
+        const event = appState.events.find(item => Number(item.id) === Number(gameweek));
+        if (event?.finished) return;
+        appState.liveTimer = setInterval(() => {
+            if (globalThis.document?.hidden) return;
+            this.load(gameweek);
+        }, CONFIG.livePollMs);
+    },
+
+    stop() {
+        clearInterval(appState.liveTimer);
+        appState.liveTimer = null;
+    },
+
+    async load(gameweek) {
+        const key = Number(gameweek);
+        try {
+            const payload = await utils.fetchJson(CONFIG.endpoints.livePoints(key));
+            const players = payload?.data?.players;
+            if (!Array.isArray(players)) throw new Error('Invalid live points response');
+            appState.livePoints.set(key, new Map(players
+                .filter(item => utils.number(item?.minutes, 0) > 0)
+                .map(item => [Number(item.id), {
+                    points: utils.number(item.points, 0),
+                    minutes: utils.number(item.minutes, 0),
+                    playing: item.playing === true
+                }])));
+        } catch (error) {
+            // Projections stay on screen; the next check tries again.
+            console.warn('Live points unavailable:', error);
+            return;
+        }
+        if (key === Number(appState.currentGameweek)) this.show();
+    },
+
+    // Draws the squad on screen again, and the scout squad's live total.
+    show() {
+        if (appState.currentData?.scout_team) {
+            dashboardRenderer.liveTotal(appState.currentData.scout_team);
+        }
+        const shown = appState.shownSquad;
+        if (shown && !appState.isRatingLoading) {
+            dashboardRenderer.squad(shown.players, { ...shown.options, animate: false });
+        }
     }
 };
 
@@ -967,6 +1094,7 @@ const gameweekManager = {
         try {
             let resultsSyncStarted = false;
             let refreshStarted = false;
+            let liveStarted = false;
             const publish = data => {
                 // A newer load owns the screen; this one only fills the cache.
                 if (!isCurrent()) return;
@@ -983,6 +1111,10 @@ const gameweekManager = {
                 if (data.refresh_due && !refreshStarted) {
                     refreshStarted = true;
                     dataLoader.refreshPredictions(gameweek);
+                }
+                if (!liveStarted) {
+                    liveStarted = true;
+                    liveScores.start(gameweek);
                 }
                 // The squad is on screen. Player metadata and fixtures may
                 // still be loading, but the Gameweek can already be changed
@@ -1004,6 +1136,7 @@ const gameweekManager = {
             // before can be picked again.
             appState.currentGameweek = Number(gameweek);
             appState.currentData = null;
+            liveScores.stop();
             this.setActive(gameweek);
             dashboardRenderer.header({
                 gameweek,
@@ -1505,6 +1638,10 @@ const interactions = {
         dom.dialogPlayerName.textContent = player.web_name;
         dom.dialogTeam.textContent = `${player.team_name} · ${status.label}`;
         dom.dialogPoints.textContent = utils.number(player.expected_points, 0).toFixed(2);
+        const live = utils.livePoints(player);
+        dom.dialogLive.hidden = live === null;
+        dom.dialogLivePoints.textContent = live === null ? '' : String(live);
+        dom.dialogLive.classList.toggle('is-playing', live !== null && utils.livePlaying(player));
         const venue = utils.venueCode(player);
         dom.dialogFixture.textContent = venue
             ? `${venue} · ${player.opponent_team_name}`
@@ -1696,6 +1833,7 @@ window.FPLScoutApp = {
     dataLoader,
     dashboardRenderer,
     gameweekManager,
+    liveScores,
     teamRating,
     recentTeams,
     savedSquad,
