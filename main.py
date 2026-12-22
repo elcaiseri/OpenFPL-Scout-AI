@@ -710,6 +710,27 @@ async def get_official_fpl_fixture_stats(
 
 
 @app.get(
+    "/api/fpl/fixtures/{fixture_id}/highlights",
+    response_model=OfficialFPLItemModel,
+    tags=["Official FPL · Fixtures"],
+    summary="Get a fixture's FPL highlights summary",
+    operation_id="get_official_fpl_fixture_highlights",
+)
+async def get_official_fpl_fixture_highlights(
+    fixture_id: int = Path(..., ge=1),
+):
+    """Return a match's score and its goals, assists, cards, saves and bonus.
+
+    Public, for the web app's fixture summaries. Each stat lists the players
+    of each side by value; the Bonus Points System lists its top three.
+    """
+    result = await _official_call(
+        scout.official_client.fixture_highlights, fixture_id
+    )
+    return _official_item("/fixtures/", result)
+
+
+@app.get(
     "/api/fpl/managers/{entry_id}",
     response_model=OfficialFPLItemModel,
     tags=["Official FPL · Managers"],

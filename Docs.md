@@ -107,6 +107,7 @@ prices are expressed in millions.
 |---|---|---|---|
 | GET | `/api/fpl/fixtures` | Public | Named home/away fixtures, scores, kickoff, and difficulty |
 | GET | `/api/fpl/fixtures/{fixture_id}/stats` | Bearer | Official per-player fixture statistics |
+| GET | `/api/fpl/fixtures/{fixture_id}/highlights` | Public | Score plus goals, assists, cards, saves, bonus and BPS leaders by player |
 
 Fixtures accept `gameweek`, official `team_id`, `future_only`, and `finished`.
 

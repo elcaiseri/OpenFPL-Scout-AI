@@ -473,7 +473,7 @@
                         <span class="section-index">04</span>
                         <div>
                             <h2>Premier League fixtures &amp; FDR</h2>
-                            <small>Kick-off, home or away, and official Fixture Difficulty Rating at a glance</small>
+                            <small>Kick-off, home or away, and official Fixture Difficulty Rating at a glance · tap a match for its FPL highlights</small>
                         </div>
                     </div>
                     <span class="fixture-source">OFFICIAL / FIXTURES</span>
@@ -706,6 +706,14 @@
         </dl>
         <div class="dialog-news" id="dialog-news" hidden></div>
         <p class="dialog-source">Player, club, price, ownership and availability from the official FPL API.</p>
+    </dialog>
+    <dialog class="player-dialog fixture-dialog" id="fixture-dialog" aria-labelledby="fixture-dialog-title">
+        <button class="dialog-close" id="fixture-dialog-close" type="button" aria-label="Close match summary">×</button>
+        <span class="dialog-kicker" id="fixture-dialog-kicker">Match summary</span>
+        <h2 id="fixture-dialog-title">Fixture</h2>
+        <p class="dialog-team" id="fixture-dialog-meta">Kick-off</p>
+        <div class="fixture-highlights" id="fixture-highlights" aria-live="polite"></div>
+        <p class="dialog-source">Goals, assists, cards, saves and bonus from the official FPL API.</p>
     </dialog>
 
     <!-- The Christmas look. Inert until script.js finds the Premier League's

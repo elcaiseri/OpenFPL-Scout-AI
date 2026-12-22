@@ -9,6 +9,9 @@ const CONFIG = {
     // Live points move during matches; FPL's own feed updates about once a
     // minute, so a live Gameweek is checked again at that pace.
     livePollMs: 60000,
+    // A match summary opened again within a minute is not read again; a
+    // finished one never is.
+    fixtureSummaryMaxAgeMs: 60000,
     retryStatuses: [429, 500, 502, 503, 504],
     // Squad and team-rating reads can run full model inference. They wait as
     // long as the server takes, and only a gateway or cold-start failure
@@ -22,7 +25,8 @@ const CONFIG = {
         teamRating: (entryId, gameweek) => `/api/scout/team-rating?entry_id=${entryId}&gameweek=${gameweek}`,
         events: '/api/fpl/gameweeks',
         fixtures: gameweek => `/api/fpl/fixtures?gameweek=${gameweek}`,
-        livePoints: gameweek => `/api/fpl/gameweeks/${gameweek}/live-points`
+        livePoints: gameweek => `/api/fpl/gameweeks/${gameweek}/live-points`,
+        fixtureHighlights: fixtureId => `/api/fpl/fixtures/${fixtureId}/highlights`
     }
 };
 
@@ -78,6 +82,11 @@ const appState = {
     // holds only players who have played.
     livePoints: new Map(),
     liveTimer: null,
+    // Fixtures in the rail by id, their summaries once read, and the newest
+    // summary opened, so a slower read never fills a newer one's sheet.
+    shownFixtures: new Map(),
+    fixtureSummaries: new Map(),
+    fixtureSummaryToken: 0,
     countdownTimer: null
 };
 
@@ -366,7 +375,10 @@ const dom = new Proxy({}, {
             dialogTotalPoints: 'dialog-total-points', dialogRole: 'dialog-role',
             dialogNews: 'dialog-news', dialogLive: 'dialog-live',
             dialogLivePoints: 'dialog-live-points',
-            liveTotal: 'live-total', liveTotalPoints: 'live-total-points'
+            liveTotal: 'live-total', liveTotalPoints: 'live-total-points',
+            fixtureDialog: 'fixture-dialog', fixtureDialogClose: 'fixture-dialog-close',
+            fixtureDialogKicker: 'fixture-dialog-kicker', fixtureDialogTitle: 'fixture-dialog-title',
+            fixtureDialogMeta: 'fixture-dialog-meta', fixtureHighlights: 'fixture-highlights'
         };
         return document.getElementById(ids[property] || property);
     }
@@ -751,12 +763,15 @@ const dashboardRenderer = {
             dom.fixtureRail.innerHTML = '<div class="rail-loading">No Premier League fixtures have been published for this Gameweek.</div>';
             return;
         }
+        appState.shownFixtures = new Map(fixtures.map(fixture => [String(fixture.id), fixture]));
         dom.fixtureRail.innerHTML = fixtures.map(fixture => {
             const home = fixture.home_team || {};
             const away = fixture.away_team || {};
             const hasScore = fixture.started || fixture.finished;
+            const label = `${home.name || home.short_name || 'Home'} v ${away.name || away.short_name || 'Away'}: FPL match summary`;
             return `
-                <article class="fixture-card">
+                <button class="fixture-card" type="button" data-fixture="${utils.escapeHtml(fixture.id)}"
+                    aria-haspopup="dialog" aria-label="${utils.escapeHtml(label)}">
                     <div class="fixture-card-top">
                         <span>${utils.kickoff(fixture.kickoff_time)}</span>
                         <span>${fixture.finished ? 'FT' : fixture.started ? `${fixture.minutes || 0}′` : `GW${fixture.gameweek}`}</span>
@@ -770,7 +785,7 @@ const dashboardRenderer = {
                         <span><strong>${utils.escapeHtml(away.short_name || away.name)}</strong><small>${utils.escapeHtml(away.name)}</small></span>
                         <span class="fdr fdr-${away.difficulty || 0}">FDR ${away.difficulty || '—'}</span>
                     </div>
-                </article>`;
+                </button>`;
         }).join('');
     },
 
@@ -1015,6 +1030,103 @@ const liveScores = {
         const shown = appState.shownSquad;
         if (shown && !appState.isRatingLoading) {
             dashboardRenderer.squad(shown.players, { ...shown.options, animate: false });
+        }
+    }
+};
+
+// A fixture's FPL highlights, as the FPL site shows them when a match is
+// opened: goals, assists, cards, saves, bonus and the Bonus Points System
+// leaders of each side. Opened from a card in the fixtures rail.
+const fixtureSummary = {
+    // Counts read as "Saka 2" only above one; these read as values always.
+    valueStats: new Set(['saves', 'bonus', 'bps']),
+
+    status(fixture) {
+        if (fixture.finished || fixture.finished_provisional) return 'Full-time';
+        if (fixture.started) return `${utils.number(fixture.minutes, 0)}′ · Live`;
+        return 'Not started';
+    },
+
+    header(fixture) {
+        const home = fixture.home_team || {};
+        const away = fixture.away_team || {};
+        const code = team => team.short_name || utils.teamCode(team.name);
+        const started = fixture.started || fixture.finished;
+        dom.fixtureDialogKicker.textContent = [
+            fixture.gameweek ? `GW${fixture.gameweek}` : '', this.status(fixture)
+        ].filter(Boolean).join(' · ');
+        dom.fixtureDialogTitle.textContent = started
+            ? `${code(home)} ${home.score ?? 0} – ${away.score ?? 0} ${code(away)}`
+            : `${code(home)} v ${code(away)}`;
+        dom.fixtureDialogMeta.textContent = `${home.name || code(home)} v ${away.name || code(away)} · ${
+            utils.formatDate(fixture.kickoff_time, {
+                weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+            })}`;
+    },
+
+    message(text, className = '') {
+        dom.fixtureHighlights.innerHTML = `<p class="highlight-empty${className ? ` ${className}` : ''}">${utils.escapeHtml(text)}</p>`;
+    },
+
+    render(data) {
+        const fixture = data.fixture || {};
+        this.header(fixture);
+        const highlights = Array.isArray(data.highlights) ? data.highlights : [];
+        if (!highlights.length) {
+            this.message('No goals, assists, cards or saves yet.');
+            return;
+        }
+        const code = team => utils.escapeHtml(team?.short_name || utils.teamCode(team?.name));
+        const side = (rows, identifier) => {
+            if (!rows?.length) return '<ul><li class="highlight-none" aria-label="None">—</li></ul>';
+            return `<ul>${rows.map(row => {
+                const value = utils.number(row.value, 0);
+                const shown = this.valueStats.has(identifier) || value > 1;
+                return `<li><span>${utils.escapeHtml(row.web_name || 'Unknown')}</span>${shown ? `<b>${value}</b>` : ''}</li>`;
+            }).join('')}</ul>`;
+        };
+        dom.fixtureHighlights.innerHTML = `
+            <div class="highlight-teams" aria-hidden="true"><span>${code(fixture.home_team)}</span><span>${code(fixture.away_team)}</span></div>
+            ${highlights.map(item => `
+                <section class="highlight-row">
+                    <h3>${utils.escapeHtml(item.label)}</h3>
+                    <div class="highlight-sides">
+                        ${side(item.home, item.identifier)}
+                        ${side(item.away, item.identifier)}
+                    </div>
+                </section>`).join('')}`;
+    },
+
+    async open(fixtureId) {
+        const fixture = appState.shownFixtures.get(String(fixtureId));
+        if (!fixture) return;
+        const token = ++appState.fixtureSummaryToken;
+        this.header(fixture);
+        if (typeof dom.fixtureDialog.showModal === 'function' && !dom.fixtureDialog.open) {
+            dom.fixtureDialog.showModal();
+        }
+        if (!fixture.started && !fixture.finished) {
+            this.message(`Highlights appear here once the match kicks off, ${utils.kickoff(fixture.kickoff_time)}.`);
+            return;
+        }
+        const saved = appState.fixtureSummaries.get(String(fixtureId));
+        const fresh = saved && (saved.data.fixture?.finished
+            || Date.now() - saved.at < CONFIG.fixtureSummaryMaxAgeMs);
+        if (fresh) {
+            this.render(saved.data);
+            return;
+        }
+        this.message('Loading FPL highlights…');
+        try {
+            const payload = await utils.fetchJson(CONFIG.endpoints.fixtureHighlights(fixtureId));
+            if (!payload?.data?.fixture) throw new Error('Invalid match summary');
+            appState.fixtureSummaries.set(String(fixtureId), { data: payload.data, at: Date.now() });
+            if (token === appState.fixtureSummaryToken) this.render(payload.data);
+        } catch (error) {
+            console.warn('Match summary unavailable:', error);
+            if (token === appState.fixtureSummaryToken) {
+                this.message('FPL highlights are unavailable right now. Try again in a moment.', 'error-inline');
+            }
         }
     }
 };
@@ -1756,6 +1868,8 @@ const interactions = {
         document.addEventListener('click', event => {
             const target = event.target.closest('[data-player]');
             if (target) this.showPlayer(target);
+            const fixture = event.target.closest('[data-fixture]');
+            if (fixture) fixtureSummary.open(fixture.dataset.fixture);
         });
         dom.pitch.addEventListener('click', event => {
             if (event.target.closest('[data-retry]')) this.retry();
@@ -1769,6 +1883,10 @@ const interactions = {
             if (event.key === 'Escape' && dom.playerDialog.open) dom.playerDialog.close();
         });
         dom.dialogClose.addEventListener('click', () => dom.playerDialog.close());
+        dom.fixtureDialogClose.addEventListener('click', () => dom.fixtureDialog.close());
+        dom.fixtureDialog.addEventListener('click', event => {
+            if (event.target === dom.fixtureDialog) dom.fixtureDialog.close();
+        });
         dom.playerDialog.addEventListener('click', event => {
             if (event.target === dom.playerDialog) dom.playerDialog.close();
         });
@@ -1834,6 +1952,7 @@ window.FPLScoutApp = {
     dashboardRenderer,
     gameweekManager,
     liveScores,
+    fixtureSummary,
     teamRating,
     recentTeams,
     savedSquad,

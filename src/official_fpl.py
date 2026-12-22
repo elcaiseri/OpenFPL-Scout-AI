@@ -63,6 +63,23 @@ def _team_name(name: Any) -> Any:
     return TEAM_NAME_ALIASES.get(str(name), str(name))
 
 
+# The fixture stats the FPL site lists for a match, in its order: the
+# identifier, its label, and how many players per side to show (None: all).
+# Only the Bonus Points System ranks every player, so it shows its leaders.
+FIXTURE_HIGHLIGHTS = (
+    ("goals_scored", "Goals", None),
+    ("assists", "Assists", None),
+    ("own_goals", "Own goals", None),
+    ("penalties_saved", "Penalties saved", None),
+    ("penalties_missed", "Penalties missed", None),
+    ("yellow_cards", "Yellow cards", None),
+    ("red_cards", "Red cards", None),
+    ("saves", "Saves", None),
+    ("bonus", "Bonus", None),
+    ("bps", "Bonus Points System", 3),
+)
+
+
 class OfficialFPLClient:
     """Read players, match history, gameweeks, and fixtures from FPL."""
 
@@ -570,31 +587,104 @@ class OfficialFPLClient:
                 continue
             if finished is not None and bool(fixture.get("finished")) != finished:
                 continue
-            results.append(
-                {
-                    "id": int(fixture["id"]),
-                    "gameweek": fixture.get("event"),
-                    "kickoff_time": fixture.get("kickoff_time"),
-                    "started": bool(fixture.get("started")),
-                    "finished": bool(fixture.get("finished")),
-                    "finished_provisional": bool(fixture.get("finished_provisional")),
-                    "minutes": fixture.get("minutes"),
-                    "provisional_start_time": bool(
-                        fixture.get("provisional_start_time")
-                    ),
-                    "home_team": self._fixture_team(
-                        teams.get(home_id, {}),
-                        fixture.get("team_h_score"),
-                        fixture.get("team_h_difficulty"),
-                    ),
-                    "away_team": self._fixture_team(
-                        teams.get(away_id, {}),
-                        fixture.get("team_a_score"),
-                        fixture.get("team_a_difficulty"),
-                    ),
-                }
-            )
+            results.append(self._mapped_fixture(fixture, teams))
         return results
+
+    def _mapped_fixture(
+        self, fixture: Mapping[str, Any], teams: Mapping[Any, Mapping[str, Any]]
+    ) -> Dict[str, Any]:
+        """Map one official fixture with named home and away teams."""
+        home_id = int(fixture["team_h"])
+        away_id = int(fixture["team_a"])
+        return {
+            "id": int(fixture["id"]),
+            "gameweek": fixture.get("event"),
+            "kickoff_time": fixture.get("kickoff_time"),
+            "started": bool(fixture.get("started")),
+            "finished": bool(fixture.get("finished")),
+            "finished_provisional": bool(fixture.get("finished_provisional")),
+            "minutes": fixture.get("minutes"),
+            "provisional_start_time": bool(
+                fixture.get("provisional_start_time")
+            ),
+            "home_team": self._fixture_team(
+                teams.get(home_id, {}),
+                fixture.get("team_h_score"),
+                fixture.get("team_h_difficulty"),
+            ),
+            "away_team": self._fixture_team(
+                teams.get(away_id, {}),
+                fixture.get("team_a_score"),
+                fixture.get("team_a_difficulty"),
+            ),
+        }
+
+    def fixture_highlights(self, fixture_id: int) -> Dict[str, Any]:
+        """Summarise one fixture's official FPL stats, as the FPL site does.
+
+        Goals, assists, cards, saves, bonus and the Bonus Points System
+        leaders, by side and by player. The fixture is read again from its
+        gameweek's list, cached for a minute, so a live match stays current.
+        """
+        fixture = next(
+            (item for item in self.fixtures() if int(item["id"]) == fixture_id),
+            None,
+        )
+        if fixture is None:
+            raise OfficialFPLNotFoundError(
+                f"Official FPL fixture {fixture_id} was not found"
+            )
+        if fixture.get("event") is not None:
+            current = self._list_resource(
+                f"fixtures/?event={int(fixture['event'])}", ttl=self.live_cache_ttl
+            )
+            fixture = next(
+                (item for item in current if int(item["id"]) == fixture_id), fixture
+            )
+
+        teams = {team["id"]: team for team in self.mapped_teams()}
+        players = {player["id"]: player for player in self.mapped_players()}
+        stats = {
+            stat.get("identifier"): stat
+            for stat in fixture.get("stats") or []
+            if isinstance(stat, Mapping)
+        }
+
+        def side(entries: Any, limit: Optional[int]) -> List[Dict[str, Any]]:
+            rows = []
+            for entry in entries or []:
+                player_id = int(entry["element"])
+                value = self._number(entry.get("value"))
+                if not np.isfinite(value) or value == 0:
+                    continue
+                rows.append(
+                    {
+                        "player_id": player_id,
+                        "web_name": players.get(player_id, {}).get("web_name"),
+                        "value": int(value),
+                    }
+                )
+            rows.sort(key=lambda row: (-row["value"], str(row["web_name"] or "")))
+            return rows[:limit] if limit else rows
+
+        highlights = []
+        for identifier, label, limit in FIXTURE_HIGHLIGHTS:
+            stat = stats.get(identifier) or {}
+            home = side(stat.get("h"), limit)
+            away = side(stat.get("a"), limit)
+            if home or away:
+                highlights.append(
+                    {
+                        "identifier": identifier,
+                        "label": label,
+                        "home": home,
+                        "away": away,
+                    }
+                )
+        return {
+            "fixture": self._mapped_fixture(fixture, teams),
+            "highlights": highlights,
+        }
 
     def mapped_player_summary(self, player_id: int) -> Dict[str, Any]:
         """Map official current-season history and upcoming player fixtures."""
