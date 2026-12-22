@@ -213,7 +213,9 @@ frozen forecast, made at `forecast_captured_at`, and it does not change on
 later requests. `freeze_method` says how it was frozen: `deadline` for the
 forecast captured before the deadline, or `after-deadline` for a closed
 Gameweek that had no such forecast (for example, one that closed before frozen
-forecasts shipped) and was frozen on its first recall. That freeze keeps an
+forecasts shipped) and was frozen on its first recall. `version` is the app
+version that made the forecast, so a frozen Gameweek keeps the one it was
+predicted with; `GET /api` reports the version running now. That freeze keeps an
 older version's forecast when its archive proves it predates the deadline, and
 otherwise the prediction made on that recall. Open Gameweeks are predicted live
 and report `frozen: false`, as do closed ones when the archive is disabled.
@@ -241,8 +243,8 @@ was made by the running models, and availability has not changed since.
 
 The app's version is set in one place: `[project] version` in
 `pyproject.toml`. `src/version.py` reads it at startup, and the API catalog
-(`GET /api`), the OpenAPI document and the `version` of each squad and rating
-response all report it. To release, bump it with uv, which rewrites
+(`GET /api`) and the OpenAPI document report it. Each forecast records it when
+it is made, and the `version` of a squad or rating is its forecast's. To release, bump it with uv, which rewrites
 `pyproject.toml` and `uv.lock` together:
 
 ```bash
