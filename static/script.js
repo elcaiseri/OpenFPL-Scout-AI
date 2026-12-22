@@ -1718,7 +1718,7 @@ const teamRating = {
     }
 };
 
-// The Christmas look: snow, a greeting and the lion's hat. The Premier League
+// The Christmas look: snow, a candy stripe and the lion's hat. The Premier League
 // decides when it ends. Its festive programme is the run of Gameweeks from
 // Boxing Day to 7 January, and the look goes once FPL marks the last of them
 // finished, so nobody has to take it down. It returns every 1 December.
@@ -1768,11 +1768,6 @@ const festive = {
         }
     },
 
-    greeting(now = new Date()) {
-        return now.getUTCMonth() === 0
-            ? 'Happy New Year from OpenFPL.' : 'Merry Christmas from OpenFPL.';
-    },
-
     apply(events = []) {
         const forced = this.forced();
         const year = this.current(events);
@@ -1780,8 +1775,8 @@ const festive = {
         else if (!this.shown) this.show(year, !forced && this.hidden(year));
     },
 
-    // The hat stays for a visitor who hid the greeting and snow.
-    show(year, hatOnly) {
+    // The stripe and hat stay for a visitor who hid the snow.
+    show(year, withoutSnow) {
         const template = document.getElementById('festive-template');
         const header = document.querySelector?.('.header');
         if (!template?.content || !header) return;
@@ -1794,22 +1789,22 @@ const festive = {
         styles.addEventListener('load', () => {
             if (!this.shown) return;
             const content = template.content.cloneNode(true);
-            const [ribbon, snow, hat] = ['ribbon', 'snow', 'hat']
+            const [stripe, close, snow, hat] = ['stripe', 'close', 'snow', 'hat']
                 .map(name => content.querySelector(`.festive-${name}`));
             header.querySelector('.brand-mark').append(hat);
-            this.parts.push(hat);
-            if (hatOnly) return;
-            ribbon.querySelector('.festive-greeting').textContent = this.greeting();
-            ribbon.querySelector('.festive-close').addEventListener('click', () => {
-                ribbon.remove();
+            header.prepend(stripe);
+            this.parts.push(hat, stripe);
+            if (withoutSnow) return;
+            close.addEventListener('click', () => {
+                close.remove();
                 snow.remove();
                 header.querySelector('.brand').focus({ preventScroll: true });
                 this.hide(year);
             });
             snow.innerHTML = this.snow();
-            header.before(ribbon);
             header.prepend(snow);
-            this.parts.push(ribbon, snow);
+            header.append(close);
+            this.parts.push(snow, close);
         });
         document.head.append(styles);
     },

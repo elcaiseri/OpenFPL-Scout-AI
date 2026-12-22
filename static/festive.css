@@ -1,47 +1,33 @@
 /* OpenFPL's Christmas look. script.js (`festive`) loads this file only while
    the Premier League's festive fixtures are on, so it costs nothing after. */
 
-.festive-ribbon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    padding: 6px 8px 10px 16px;
-    color: #fff;
-    font-size: 0.8rem;
-    font-weight: 700;
-    line-height: 1.35;
-    background:
-        repeating-linear-gradient(115deg, #fff 0 9px, #e11d3f 9px 18px, #fff 18px 27px, #0b7a4b 27px 36px)
-            0 100% / 100% 4px no-repeat,
-        #a80f2c;
-}
-
-.festive-ribbon p {
-    margin: 0;
-}
-
-.festive-ribbon strong {
-    font-weight: 900;
+/* A candy stripe along the header's top edge. */
+.festive-stripe {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 2;
+    height: 4px;
+    pointer-events: none;
+    background: repeating-linear-gradient(115deg, #fff 0 9px, #e11d3f 9px 18px, #fff 18px 27px, #0b7a4b 27px 36px);
 }
 
 .festive-close {
-    display: grid;
-    flex: 0 0 32px;
-    width: 32px;
-    height: 32px;
-    padding: 0;
+    position: absolute;
+    right: 12px;
+    bottom: 9px;
+    z-index: 2;
+    min-height: 28px;
+    padding: 0 11px;
     cursor: pointer;
-    color: #fff;
-    font-size: 0.85rem;
-    place-items: center;
-    border: 0;
-    border-radius: 50%;
-    background: rgba(0, 0, 0, 0.22);
+    color: var(--muted);
+    font: 700 0.68rem/1 var(--font-body);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: rgba(12, 3, 17, 0.6);
 }
 
 .festive-close:hover {
-    background: rgba(0, 0, 0, 0.4);
+    color: #fff;
 }
 
 .festive-close:focus-visible {
@@ -97,8 +83,10 @@
 }
 
 @media (max-width: 560px) {
-    .festive-ribbon {
-        font-size: 0.74rem;
+    /* Clear of the deadline panel above it. */
+    .festive-close {
+        bottom: 3px;
+        min-height: 24px;
     }
 
     .festive-snow i:nth-child(n + 13) {
@@ -115,7 +103,8 @@
 }
 
 @media print {
-    .festive-ribbon,
+    .festive-stripe,
+    .festive-close,
     .festive-snow,
     .festive-hat {
         display: none;

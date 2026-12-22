@@ -490,7 +490,7 @@ test('fresh Gameweeks turn the Christmas look on or off, and ?festive=on forces 
     assert.deepEqual(calls[1], [null, false]);
 });
 
-test('hiding the greeting and snow is remembered for that Christmas only', () => {
+test('hiding the snow is remembered for that Christmas only', () => {
     const store = new Map();
     const localStorage = {
         getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value)
@@ -502,9 +502,6 @@ test('hiding the greeting and snow is remembered for that Christmas only', () =>
     festive.hide(2026);
     assert.equal(festive.hidden(2026), true);
     assert.equal(festive.hidden(2027), false);
-
-    assert.match(festive.greeting(new Date('2026-12-31T23:59:59Z')), /Merry Christmas/);
-    assert.match(festive.greeting(new Date('2027-01-01T00:00:00Z')), /Happy New Year/);
 });
 
 test('the app opens on a live Gameweek, and on the next deadline once it finishes', () => {
