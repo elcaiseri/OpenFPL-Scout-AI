@@ -442,9 +442,36 @@ class FrozenForecastTests(unittest.TestCase):
         self.assertEqual(status[captain], "i")
         self.assertEqual(before.scout_team[0]["price"], 5.0)
 
-    async def respond(self):
+    def test_a_frozen_forecast_keeps_the_app_version_that_made_it(self):
+        with patch("src.data_archive.APP_VERSION", "7.1.0"), patch(
+            "main.APP_VERSION", "7.1.0"
+        ):
+            before = asyncio.run(self.respond())
+            _, squad = self.request()
+        self.pass_the_deadline(injured_player=self.captain_id(squad))
+
+        with patch("src.data_archive.APP_VERSION", "7.2.0"), patch(
+            "main.APP_VERSION", "7.2.0"
+        ):
+            after = asyncio.run(self.respond())
+            open_gameweek = asyncio.run(self.respond(gameweek=4))
+
+        self.assertEqual(before.version, "7.1.0")
+        self.assertTrue(after.frozen)
+        self.assertEqual(after.version, "7.1.0")
+        self.assertFalse(open_gameweek.frozen)
+        self.assertEqual(open_gameweek.version, "7.2.0")
+
+    def test_a_forecast_from_before_versions_were_recorded_shows_the_live_one(self):
+        self.now[0] = AFTER_GW3_DEADLINE
+        live = self.predict_without_archive()
+        self.write_legacy_archive(live, captured_at="2026-08-29T09:00:00+00:00")
+
+        self.assertEqual(asyncio.run(self.respond()).version, "6.0.0")
+
+    async def respond(self, gameweek=3):
         with patch("main.scout", self.scout, create=True):
-            return await _generate_scout_response(3, public=False)
+            return await _generate_scout_response(gameweek, public=False)
 
 
 if __name__ == "__main__":

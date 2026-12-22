@@ -2,6 +2,7 @@ import os
 import re
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -50,6 +51,16 @@ class VersionTests(unittest.TestCase):
             version, "pyproject_version", return_value=None
         ), mock.patch.object(version, "installed_version", return_value=None):
             self.assertEqual(version.resolve_version(), "0.0.0")
+
+    def test_finds_the_version_that_was_live_at_a_moment(self):
+        def live(moment):
+            return version.version_live_at(datetime.fromisoformat(moment))
+
+        # Gameweek 16's forecast, captured minutes before its deadline.
+        self.assertEqual(live("2026-12-19T10:50:45+00:00"), "6.5.0")
+        self.assertEqual(live("2026-12-22T00:08:26+00:00"), "6.5.0")
+        self.assertEqual(live("2026-12-22T00:08:27+00:00"), "6.6.0")
+        self.assertIsNone(live("2026-08-01T00:00:00+00:00"))
 
     def test_app_and_responses_report_the_version(self):
         import main

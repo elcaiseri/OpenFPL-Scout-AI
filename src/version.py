@@ -15,6 +15,7 @@ variable, for example to label a preview build ``6.7.0-rc1``.
 
 import os
 import tomllib
+from datetime import datetime
 from importlib import metadata
 from pathlib import Path
 from typing import Optional
@@ -25,6 +26,18 @@ PYPROJECT = Path(__file__).resolve().parent.parent / "pyproject.toml"
 DISTRIBUTION = "OpenFPL-Scout-AI"
 ENV_VAR = "OPENFPL_VERSION"
 FALLBACK = "0.0.0"
+
+# When each version went live, for forecasts archived before they recorded the
+# version that made them. Complete as it is: later forecasts record their own.
+RELEASES = (
+    ("2026-08-16T14:04:38+00:00", "6.0.0"),
+    ("2026-10-08T19:18:04+00:00", "6.1.0"),
+    ("2026-11-11T23:01:10+00:00", "6.2.0"),
+    ("2026-11-12T03:11:42+00:00", "6.3.0"),
+    ("2026-11-13T22:56:50+00:00", "6.4.0"),
+    ("2026-11-29T17:29:45+00:00", "6.5.0"),
+    ("2026-12-22T00:08:27+00:00", "6.6.0"),
+)
 
 
 def pyproject_version(path: Path = PYPROJECT) -> Optional[str]:
@@ -53,3 +66,12 @@ def resolve_version() -> str:
 
 
 APP_VERSION = resolve_version()
+
+
+def version_live_at(moment: datetime) -> Optional[str]:
+    """The version that was live at an aware ``moment``, by RELEASES."""
+    live = None
+    for released_at, version in RELEASES:
+        if moment >= datetime.fromisoformat(released_at):
+            live = version
+    return live

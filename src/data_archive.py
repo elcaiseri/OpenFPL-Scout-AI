@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from src.logger import get_logger
+from src.version import APP_VERSION, version_live_at
 
 logger = get_logger(__name__)
 
@@ -59,6 +60,15 @@ def _parse_deadline(value: Any) -> Optional[datetime]:
     except ValueError:
         return None
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _forecast_version(metadata: Mapping[str, Any]) -> Optional[str]:
+    """The app version that made an archived forecast, when it can be told."""
+    recorded = metadata.get("app_version")
+    if recorded:
+        return str(recorded)
+    captured_at = _parse_deadline(metadata.get("captured_at_utc"))
+    return version_live_at(captured_at) if captured_at else None
 
 
 def training_safe_history(frame: pd.DataFrame) -> pd.DataFrame:
@@ -330,6 +340,7 @@ class DataArchive:
                 "enrichment": enrichment,
                 "inference": predictions.attrs.get("inference", {}),
                 "models": model_versions,
+                "app_version": APP_VERSION,
             }
             if not self._commit_forecast(
                 written,
@@ -545,6 +556,7 @@ class DataArchive:
             frozen=False,
             forecast_captured_at=None,
             freeze_method=None,
+            app_version=_forecast_version(metadata),
             archive={
                 "status": "restored",
                 "prediction_archived": False,
@@ -570,6 +582,7 @@ class DataArchive:
             frozen=True,
             forecast_captured_at=metadata.get("captured_at_utc"),
             freeze_method=(metadata.get("freeze") or {}).get("method", "deadline"),
+            app_version=_forecast_version(metadata),
             archive={
                 "status": "frozen",
                 "prediction_archived": False,
@@ -660,6 +673,7 @@ class DataArchive:
                         "captured_at_utc": self.clock().isoformat(),
                         "inference": predictions.attrs.get("inference", {}),
                         "source": predictions.attrs.get("source", "official-fpl"),
+                        "app_version": APP_VERSION,
                     }
                 metadata.update(
                     archive_schema_version=self.SCHEMA_VERSION,

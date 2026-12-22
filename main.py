@@ -1093,7 +1093,8 @@ async def _generate_scout_response(
                     "strategy", "model-ensemble"
                 )
             ),
-            version=APP_VERSION,
+            # The version that made this forecast, which a frozen one keeps.
+            version=str(predictions.attrs.get("app_version") or APP_VERSION),
             source=str(predictions.attrs.get("source", "official-fpl")),
             frozen=bool(predictions.attrs.get("frozen", False)),
             forecast_captured_at=predictions.attrs.get("forecast_captured_at"),
@@ -1275,7 +1276,8 @@ async def rate_public_manager_team(
                     "strategy", "model-ensemble"
                 )
             ),
-            version=APP_VERSION,
+            # The version that made this forecast, which a frozen one keeps.
+            version=str(predictions.attrs.get("app_version") or APP_VERSION),
             source=str(predictions.attrs.get("source", "official-fpl")),
             frozen=frozen,
             bank=bank,
