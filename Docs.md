@@ -244,11 +244,19 @@ was made by the running models, and availability has not changed since.
 The app's version is set in one place: `[project] version` in
 `pyproject.toml`. `src/version.py` reads it at startup, and the API catalog
 (`GET /api`) and the OpenAPI document report it. Each forecast records it when
-it is made, and the `version` of a squad or rating is its forecast's. To release, bump it with uv, which rewrites
-`pyproject.toml` and `uv.lock` together:
+it is made, and the `version` of a squad or rating is its forecast's.
+
+Merges to `main` raise the patch version by themselves (6.6.0 -> 6.6.1). Once
+the tests pass and the merge has deployed, the `version` job in
+`.github/workflows/tests.yml` commits the new version to `main`, and that commit
+deploys in turn. A merge that changes only docs or tests keeps the version, and
+merges made within a few minutes of each other share one increase.
+
+For a larger step, set the version in the pull request; the job then leaves it
+alone. uv rewrites `pyproject.toml` and `uv.lock` together:
 
 ```bash
-uv version --bump minor   # 6.6.0 -> 6.7.0; or --bump patch / --bump major
+uv version --bump minor   # 6.6.1 -> 6.7.0; or --bump major
 uv version 6.7.0          # or set it outright
 ```
 

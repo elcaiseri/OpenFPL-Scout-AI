@@ -23,3 +23,21 @@ jobs:
           node-version: '22'
       - name: Run frontend loading tests
         run: node --test tests/frontend_loading.test.cjs
+
+  version:
+    if: github.event_name == 'push'
+    needs: unittest
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      checks: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+      - name: Raise the version after a merge that changed the app
+        run: .github/scripts/auto-version.sh
+        env:
+          GH_TOKEN: ${{ github.token }}

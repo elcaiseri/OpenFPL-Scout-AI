@@ -100,11 +100,12 @@ FPL_DATA_ACKNOWLEDGE_PERMISSION_PENDING=false
 ### Versioning
 
 The version is set in one place, `[project] version` in `pyproject.toml`, and
-the API reports it from there. Bump it with one command, which updates
-`pyproject.toml` and `uv.lock` together:
+the API reports it from there. Each merge to `main` that changes the app raises
+the patch version automatically. For a larger step, run this in the pull
+request; it updates `pyproject.toml` and `uv.lock` together:
 
 ```bash
-uv version --bump minor   # or --bump patch / --bump major, or: uv version 6.7.0
+uv version --bump minor   # or --bump major, or: uv version 6.7.0
 ```
 
 `OPENFPL_VERSION=6.7.0-rc1` overrides it for one deployment without a commit.
