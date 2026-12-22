@@ -44,7 +44,7 @@ Metadata (`gameweek`, `frozen`, `refresh_due`, `inference`, `source`, `app_versi
 - **One service instance.** The archive orders writes with an in-process lock.
 - **Frozen forecasts never change**, and forecast files are written only before the deadline.
 - **Official FPL is authoritative.** Enrichment only fills missing values, only for the configured season (player IDs are reassigned every season), and falls back to official-only on failure. The archive also fails open: neither may break a prediction.
-- **Feature contract.** Models whose `feature_names_in_` differs from `MODEL_FEATURES` in `src/features.py` are rejected at startup, so changing features or their order requires a retrain. `inference.history_window` (3) must match training; the default of 5 in code and the "five matches" comment in `features.py` are not what production uses.
+- **Feature contract.** Models whose `feature_names_in_` differs from `MODEL_FEATURES` in `src/features.py` are rejected at startup, so changing features or their order requires a retrain. `inference.history_window` (3) must match training; the default of 5 in code is not what production uses.
 - **Pinned model libraries.** The `[tool.uv]` constraints and `xgboost-cpu` in `pyproject.toml` match the versions that saved the models. Move them only together with a retrain.
 - **Team names** are mapped to the training labels by `TEAM_NAME_ALIASES` in `features.py`; promoted clubs may need an entry.
 
