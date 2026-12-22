@@ -1410,3 +1410,120 @@ test('a slower summary never fills the sheet of a match opened after it', async 
     assert.equal(app.document.getElementById('fixture-dialog-title').textContent, 'ARS v CHE');
     assert.match(app.document.getElementById('fixture-highlights').innerHTML, /once the match kicks off/);
 });
+
+// Arrays made inside the app's sandbox compare as plain data.
+const plain = value => JSON.parse(JSON.stringify(value));
+
+// A published 4-4-2: picks 1–11 start, 12 (GK) and 13–15 are the bench in
+// order. Each player has his own club, numbered like his pick. Pick 6
+// captains, pick 7 is vice.
+function ratedSquad() {
+    const positions = ['Goalkeeper', 'Defender', 'Defender', 'Defender', 'Defender',
+        'Midfielder', 'Midfielder', 'Midfielder', 'Midfielder', 'Forward', 'Forward',
+        'Goalkeeper', 'Defender', 'Midfielder', 'Forward'];
+    return positions.map((position, index) => ({
+        id: index + 1, web_name: `P${index + 1}`, element_type: position, team_id: index + 1,
+        pick_position: index + 1, expected_points: 4,
+        role: index === 5 ? 'captain' : index === 6 ? 'vice' : ''
+    }));
+}
+
+function liveRating(app, { points = {}, finished = [], ...rating } = {}) {
+    app.appState.livePoints.set(1, new Map(Object.entries(points)
+        .map(([id, value]) => [Number(id), { points: value, minutes: 90 }])));
+    app.appState.liveFinishedTeams.set(1, new Set(finished));
+    return { gameweek: 1, picks_gameweek: 1, squad: ratedSquad(), ...rating };
+}
+
+test('a rated team scores its XI live, with the armband doubled and the bench left out', () => {
+    const app = loadApp(async () => response({}));
+    const rating = liveRating(app, { points: { 1: 2, 6: 10, 8: 3, 13: 9 }, transfer_cost: 4 });
+
+    const live = app.managerLive.score(rating);
+    assert.equal(live.total, 2 + 10 * 2 + 3);
+    assert.equal(live.net, 21);
+    assert.equal(live.subs.length, 0);
+
+    app.teamRating.live(rating);
+    assert.equal(app.document.getElementById('rating-live').hidden, false);
+    assert.equal(app.document.getElementById('rating-live-points').textContent, '25');
+    assert.equal(app.document.getElementById('rating-live-note').textContent, '21 after the −4 transfer hit');
+});
+
+test('auto-subs follow bench order and formation, and wait for a bench player yet to play', () => {
+    const app = loadApp(async () => response({}));
+    // Picks 2 (DEF) and 10 (FWD) are done without playing. Bench: 13 (DEF)
+    // and 14 (MID) played.
+    let live = app.managerLive.score(liveRating(app, {
+        points: { 13: 6, 14: 5 }, finished: [2, 10]
+    }));
+    assert.deepEqual(plain(live.subs.map(sub => [sub.out.id, sub.in.id])), [[2, 13], [10, 14]]);
+    assert.equal(live.total, 11);
+
+    // The goalkeeper is replaced only by the bench goalkeeper.
+    live = app.managerLive.score(liveRating(app, { points: { 12: 3, 13: 6 }, finished: [1] }));
+    assert.deepEqual(plain(live.subs.map(sub => [sub.out.id, sub.in.id])), [[1, 12]]);
+
+    // Bench player 13 has still to play, so 14, who has, waits behind him.
+    live = app.managerLive.score(liveRating(app, { points: { 14: 5 }, finished: [3] }));
+    assert.deepEqual(plain(live.subs), []);
+
+    // With three defenders, one who didn't play can only make way for a
+    // defender: bench 13 didn't play either, and 14 and 15 would leave two.
+    const squad = ratedSquad();
+    squad[4] = { ...squad[4], element_type: 'Midfielder' };
+    let rating = liveRating(app, { points: { 14: 5, 15: 7 }, finished: [2, 13] });
+    rating.squad = squad;
+    assert.deepEqual(plain(app.managerLive.score(rating).subs), []);
+    // With four, the first bench player who played comes on, whatever his position.
+    rating = liveRating(app, { points: { 14: 5, 15: 7 }, finished: [2, 13] });
+    assert.deepEqual(plain(app.managerLive.score(rating).subs.map(sub => sub.in.id)), [14]);
+});
+
+test('the vice-captain takes the armband once the captain cannot play, and chips change the count', () => {
+    const app = loadApp(async () => response({}));
+    let live = app.managerLive.score(liveRating(app, { points: { 7: 5 }, finished: [6] }));
+    assert.equal(live.viceCaptain, true);
+    assert.equal(live.total, 10);
+
+    // A captain whose club still plays keeps the armband.
+    live = app.managerLive.score(liveRating(app, { points: { 7: 5 } }));
+    assert.equal(live.viceCaptain, false);
+    assert.equal(live.total, 5);
+
+    live = app.managerLive.score(liveRating(app, { points: { 6: 4 }, active_chip: '3xc' }));
+    assert.equal(live.total, 12);
+
+    // Bench Boost counts all 15 and makes no substitutions.
+    live = app.managerLive.score(liveRating(app, {
+        points: { 2: 1, 13: 6, 15: 2 }, finished: [3], active_chip: 'bboost'
+    }));
+    assert.equal(live.total, 9);
+    assert.deepEqual(plain(live.subs), []);
+    app.teamRating.live(liveRating(app, { points: { 13: 6 }, active_chip: 'bboost' }));
+    assert.equal(app.document.getElementById('rating-live-note').textContent, 'Bench Boost');
+});
+
+test('a squad picked for an earlier Gameweek, or before anyone plays, shows no live score', () => {
+    const app = loadApp(async () => response({}));
+    assert.equal(app.managerLive.score(liveRating(app, { points: { 6: 10 }, picks_gameweek: 0 })), null);
+
+    app.teamRating.live(liveRating(app, { points: { 13: 6 } }));
+    assert.equal(app.document.getElementById('rating-live').hidden, true);
+
+    app.appState.livePoints.clear();
+    assert.equal(app.managerLive.score({ gameweek: 1, picks_gameweek: 1, squad: ratedSquad() }), null);
+});
+
+test('live points that arrive also score the rated team on screen', async () => {
+    const app = loadApp(async () => response({
+        data: { gameweek: 1, players: [{ id: 6, points: 7, minutes: 90 }], finished_teams: [] }
+    }));
+    app.appState.currentGameweek = 1;
+    app.appState.ratingData = { gameweek: 1, picks_gameweek: 1, squad: ratedSquad() };
+
+    await app.liveScores.load(1);
+
+    assert.equal(app.document.getElementById('rating-live-points').textContent, '14');
+    assert.deepEqual([...app.appState.liveFinishedTeams.get(1)], []);
+});

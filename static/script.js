@@ -81,6 +81,9 @@ const appState = {
     // Live points by Gameweek: a Map of player id → { points, minutes } that
     // holds only players who have played.
     livePoints: new Map(),
+    // Clubs whose Gameweek is over, by Gameweek: their players without
+    // minutes will not play, so a manager's bench can come on for them.
+    liveFinishedTeams: new Map(),
     liveTimer: null,
     // Fixtures in the rail by id, their summaries once read, and the newest
     // summary opened, so a slower read never fills a newer one's sheet.
@@ -378,7 +381,9 @@ const dom = new Proxy({}, {
             liveTotal: 'live-total', liveTotalPoints: 'live-total-points',
             fixtureDialog: 'fixture-dialog', fixtureDialogClose: 'fixture-dialog-close',
             fixtureDialogKicker: 'fixture-dialog-kicker', fixtureDialogTitle: 'fixture-dialog-title',
-            fixtureDialogMeta: 'fixture-dialog-meta', fixtureHighlights: 'fixture-highlights'
+            fixtureDialogMeta: 'fixture-dialog-meta', fixtureHighlights: 'fixture-highlights',
+            ratingLive: 'rating-live', ratingLivePoints: 'rating-live-points',
+            ratingLiveNote: 'rating-live-note'
         };
         return document.getElementById(ids[property] || property);
     }
@@ -1014,6 +1019,10 @@ const liveScores = {
                     minutes: utils.number(item.minutes, 0),
                     playing: item.playing === true
                 }])));
+            const finished = payload.data.finished_teams;
+            appState.liveFinishedTeams.set(key, new Set(
+                (Array.isArray(finished) ? finished : []).map(Number)
+            ));
         } catch (error) {
             // Projections stay on screen; the next check tries again.
             console.warn('Live points unavailable:', error);
@@ -1022,11 +1031,13 @@ const liveScores = {
         if (key === Number(appState.currentGameweek)) this.show();
     },
 
-    // Draws the squad on screen again, and the scout squad's live total.
+    // Draws the squad on screen again, the scout squad's live total, and a
+    // rated team's live score.
     show() {
         if (appState.currentData?.scout_team) {
             dashboardRenderer.liveTotal(appState.currentData.scout_team);
         }
+        if (appState.ratingData) teamRating.live(appState.ratingData);
         const shown = appState.shownSquad;
         if (shown && !appState.isRatingLoading) {
             dashboardRenderer.squad(shown.players, { ...shown.options, animate: false });
@@ -1128,6 +1139,80 @@ const fixtureSummary = {
                 this.message('FPL highlights are unavailable right now. Try again in a moment.', 'error-inline');
             }
         }
+    }
+};
+
+// A rated team's live score as FPL counts it: the starting XI's live points
+// (all 15 with Bench Boost), the armband doubled (tripled with Triple
+// Captain), and FPL's automatic substitutions. Those are provisional, as in
+// the FPL app: a starter is replaced only once his club's Gameweek is over
+// without him playing, by the first bench player in order who has played and
+// keeps a legal formation. The vice-captain takes the armband the same way.
+const managerLive = {
+    minimums: { GK: 1, DEF: 3, MID: 2, FWD: 1 },
+
+    // Null unless the squad was picked for the Gameweek it is scored for,
+    // and that Gameweek's live points have arrived.
+    score(rating) {
+        if (!rating || Number(rating.picks_gameweek) !== Number(rating.gameweek)) return null;
+        const gameweek = Number(rating.gameweek);
+        const points = appState.livePoints.get(gameweek);
+        if (!points) return null;
+        const finished = appState.liveFinishedTeams.get(gameweek) || new Set();
+        const squad = (rating.squad || [])
+            .filter(player => utils.number(player.pick_position, 0) >= 1)
+            .sort((a, b) => utils.number(a.pick_position, 0) - utils.number(b.pick_position, 0));
+        const starters = squad.filter(player => !utils.isBench(player));
+        if (starters.length !== 11) return null;
+
+        const live = player => points.get(Number(player?.id));
+        const out = player => !live(player) && finished.has(Number(player.team_id));
+        const benchBoost = rating.active_chip === 'bboost';
+        const lineup = [...starters];
+        const subs = [];
+        if (!benchBoost) {
+            const bench = squad.filter(player => utils.isBench(player));
+            starters.forEach((player, index) => {
+                if (!out(player)) return;
+                const position = utils.positionCode(player);
+                const count = code => lineup.filter(item => utils.positionCode(item) === code).length;
+                // Bench order decides: a bench player still to play is waited
+                // for, not skipped for a later one who has already played.
+                let replacement = null;
+                for (const candidate of bench) {
+                    const code = utils.positionCode(candidate);
+                    if ((code === 'GK') !== (position === 'GK')) continue;
+                    if (code !== position && count(position) - 1 < this.minimums[position]) continue;
+                    if (live(candidate)) replacement = candidate;
+                    if (live(candidate) || !out(candidate)) break;
+                }
+                if (!replacement) return;
+                bench.splice(bench.indexOf(replacement), 1);
+                lineup[index] = replacement;
+                subs.push({ out: player, in: replacement });
+            });
+        }
+
+        const captain = squad.find(player => player.role === 'captain');
+        const vice = squad.find(player => player.role === 'vice');
+        const armband = captain && !out(captain) ? captain
+            : vice && !out(vice) ? vice : null;
+        const counted = benchBoost ? squad : lineup;
+        const multiplier = rating.active_chip === '3xc' ? 3 : 2;
+        const base = counted.reduce((sum, player) => sum + (live(player)?.points ?? 0), 0);
+        const bonus = armband && counted.includes(armband)
+            ? (multiplier - 1) * (live(armband)?.points ?? 0) : 0;
+        const total = base + bonus;
+        const cost = Math.max(0, utils.number(rating.transfer_cost, 0));
+        return {
+            total,
+            net: total - cost,
+            cost,
+            subs,
+            armband,
+            viceCaptain: Boolean(armband && armband === vice),
+            played: counted.filter(player => live(player)).length
+        };
     }
 };
 
@@ -1333,6 +1418,7 @@ const teamRating = {
         dom.ratingRisks.innerHTML = (data.risks || [])
             .map(item => `<li>${utils.escapeHtml(item)}</li>`).join('');
         this.transfers(data);
+        this.live(data);
         // Also when a rating already loaded is shown again (AI squad → Rate
         // your team): the address bar names the team on screen.
         shareLink.write();
@@ -1342,6 +1428,23 @@ const teamRating = {
         dashboardRenderer.squad(data.squad || [], {
             subtitle: `${data.team_name || 'Your team'} · AI score ${Math.round(score)}/100`
         });
+    },
+
+    // The rated team's live score, once one of the players it counts has
+    // played, with what shaped it: chip, auto-subs, armband, transfer hit.
+    live(data) {
+        const live = managerLive.score(data);
+        dom.ratingLive.hidden = !live?.played;
+        if (!live?.played) return;
+        dom.ratingLivePoints.textContent = String(live.total);
+        const chips = { bboost: 'Bench Boost', '3xc': 'Triple Captain', freehit: 'Free Hit', wildcard: 'Wildcard' };
+        const notes = [];
+        if (chips[data.active_chip]) notes.push(chips[data.active_chip]);
+        live.subs.forEach(sub => notes.push(`Auto-sub: ${sub.in.web_name} for ${sub.out.web_name}`));
+        if (live.viceCaptain) notes.push(`Armband to ${live.armband.web_name}`);
+        if (live.cost) notes.push(`${live.net} after the −${live.cost} transfer hit`);
+        dom.ratingLiveNote.textContent = notes.join(' · ');
+        dom.ratingLiveNote.hidden = !notes.length;
     },
 
     // Suggestions exist only before the deadline and with a published bank.
@@ -1952,6 +2055,7 @@ window.FPLScoutApp = {
     dashboardRenderer,
     gameweekManager,
     liveScores,
+    managerLive,
     fixtureSummary,
     teamRating,
     recentTeams,

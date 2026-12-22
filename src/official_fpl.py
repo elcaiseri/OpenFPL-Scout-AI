@@ -214,6 +214,10 @@ class OfficialFPLClient:
         0". The payload stays small: an id, points and minutes per player,
         and ``playing``: whether one of his matches is in play right now, so a
         page can tell a score still moving from one at full time.
+
+        ``finished_teams`` lists the clubs whose Gameweek is over: every
+        fixture finished, or none at all. Their players without minutes
+        will not play, so a manager's bench can come on for them.
         """
         elements = self.event_live(gameweek).get("elements")
         if not isinstance(elements, list):
@@ -241,7 +245,22 @@ class OfficialFPLClient:
                     ),
                 }
             )
-        return {"gameweek": gameweek, "players": players}
+        return {
+            "gameweek": gameweek,
+            "players": players,
+            "finished_teams": self._finished_teams(gameweek),
+        }
+
+    def _finished_teams(self, gameweek: int) -> List[int]:
+        fixtures = self._list_resource(
+            f"fixtures/?event={gameweek}", ttl=self.live_cache_ttl
+        )
+        pending = set()
+        for fixture in fixtures:
+            if not (fixture.get("finished") or fixture.get("finished_provisional")):
+                pending.update({int(fixture["team_h"]), int(fixture["team_a"])})
+        teams = {int(team["id"]) for team in self.bootstrap()["teams"]}
+        return sorted(teams - pending)
 
     def _fixtures_in_play(self, gameweek: int) -> set:
         """Ids of the gameweek's fixtures kicked off and not yet over."""

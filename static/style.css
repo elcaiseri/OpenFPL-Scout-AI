@@ -3951,6 +3951,33 @@ button.fixture-card:active {
     color: rgba(255, 255, 255, 0.28);
 }
 
+/* A rated team's live score, a full-width strip under its verdict. */
+.rating-live {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    padding: 10px 13px;
+    font-size: 0.78rem;
+    font-weight: 800;
+    border: 1px solid rgba(57, 241, 255, 0.35);
+    border-radius: 13px;
+    background: rgba(57, 241, 255, 0.08);
+}
+
+.rating-live strong {
+    color: var(--aqua);
+    font-size: 1.05rem;
+    font-weight: 950;
+}
+
+.rating-live small {
+    color: var(--muted);
+    font-size: 0.68rem;
+    font-weight: 700;
+}
+
 /* Playing now: a player whose match is in play is lit pink, apart from
    those whose match is over, since his score can still move. */
 .player-card.is-playing {

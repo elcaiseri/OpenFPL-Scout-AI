@@ -384,11 +384,26 @@ class OfficialFPLClientTests(unittest.TestCase):
         }
         fixtures = [
             # Full time, bonus still provisional: no longer in play.
-            {"id": 1, "started": True, "finished": False, "finished_provisional": True},
-            {"id": 2, "started": True, "finished": False, "finished_provisional": False},
-            {"id": 3, "started": False, "finished": False, "finished_provisional": False},
+            {
+                "id": 1, "team_h": 1, "team_a": 2, "started": True,
+                "finished": False, "finished_provisional": True,
+            },
+            {
+                "id": 2, "team_h": 2, "team_a": 3, "started": True,
+                "finished": False, "finished_provisional": False,
+            },
+            {
+                "id": 3, "team_h": 3, "team_a": 4, "started": False,
+                "finished": False, "finished_provisional": False,
+            },
         ]
-        session = FakeSession({"event/1/live/": live, "fixtures/?event=1": fixtures})
+        session = FakeSession(
+            {
+                "event/1/live/": live,
+                "bootstrap-static/": bootstrap(),
+                "fixtures/?event=1": fixtures,
+            }
+        )
         client = OfficialFPLClient(session=session, live_cache_ttl=60)
 
         result = client.live_points(1)
@@ -402,6 +417,8 @@ class OfficialFPLClientTests(unittest.TestCase):
                     {"id": 11, "points": 0, "minutes": 30, "playing": True},
                     {"id": 12, "points": -1, "minutes": 5, "playing": False},
                 ],
+                # Club 2 still plays fixture 2; club 1's match is over.
+                "finished_teams": [1],
             },
         )
         # Live scoring is kept for a minute, not the season data's five.
@@ -479,6 +496,32 @@ class OfficialFPLClientTests(unittest.TestCase):
 
         with self.assertRaises(OfficialFPLNotFoundError):
             client.fixture_highlights(99)
+
+    def test_live_points_name_the_clubs_whose_gameweek_is_over(self):
+        payload = bootstrap()
+        payload["teams"] += [{"id": 3, "name": "Chelsea"}, {"id": 4, "name": "Spurs"}]
+
+        def fixture(fixture_id, home, away, **state):
+            return {"id": fixture_id, "event": 1, "team_h": home, "team_a": away} | state
+
+        session = FakeSession(
+            {
+                "event/1/live/": {"elements": []},
+                "bootstrap-static/": payload,
+                "fixtures/?event=1": [
+                    # Arsenal's first match is over, its second still to play.
+                    fixture(1, 1, 2, finished=True),
+                    fixture(2, 1, 3, started=True),
+                    # Awaiting FPL's final check still counts as over.
+                    fixture(3, 2, 4, finished_provisional=True),
+                ],
+            }
+        )
+
+        result = OfficialFPLClient(session=session).live_points(1)
+
+        # Spurs' and Man Utd's matches are over; Arsenal and Chelsea play on.
+        self.assertEqual(result["finished_teams"], [2, 4])
 
     def test_live_points_reject_an_invalid_payload(self):
         client = OfficialFPLClient(session=FakeSession({"event/1/live/": {}}))
