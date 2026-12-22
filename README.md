@@ -302,7 +302,7 @@ uv run python -m scripts.download_fpl_data \
 | `src/features.py` | Shared model-inference feature contract |
 | `src/fpl_data_inference.py` | Guarded optional stat enrichment |
 | `static/` | Responsive dashboard |
-| `static/festive.css` | Christmas look, on from 1 December until FPL finishes the last Gameweek of the festive fixtures (`?festive=on` previews it) |
+| `static/festive.css` | Christmas look for the header, the squad and all that changes with the Gameweek, on from 1 December until FPL finishes the last Gameweek of the festive fixtures (`?festive=on` previews it) |
 | `scripts/` | Official archive collection and guarded data import |
 | `tests/` | API, data, feature, inference, and selection tests |
 
