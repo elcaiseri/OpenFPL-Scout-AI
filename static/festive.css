@@ -1,0 +1,123 @@
+/* OpenFPL's Christmas look. script.js (`festive`) loads this file only while
+   the Premier League's festive fixtures are on, so it costs nothing after. */
+
+.festive-ribbon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 6px 8px 10px 16px;
+    color: #fff;
+    font-size: 0.8rem;
+    font-weight: 700;
+    line-height: 1.35;
+    background:
+        repeating-linear-gradient(115deg, #fff 0 9px, #e11d3f 9px 18px, #fff 18px 27px, #0b7a4b 27px 36px)
+            0 100% / 100% 4px no-repeat,
+        #a80f2c;
+}
+
+.festive-ribbon p {
+    margin: 0;
+}
+
+.festive-ribbon strong {
+    font-weight: 900;
+}
+
+.festive-close {
+    display: grid;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    cursor: pointer;
+    color: #fff;
+    font-size: 0.85rem;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.22);
+}
+
+.festive-close:hover {
+    background: rgba(0, 0, 0, 0.4);
+}
+
+.festive-close:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+}
+
+/* Snow falls inside the header, under its content (z-index 2). */
+.festive-snow {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    overflow: hidden;
+    pointer-events: none;
+    container-type: size;
+}
+
+.festive-snow i {
+    position: absolute;
+    top: -12px;
+    left: var(--x);
+    width: var(--size);
+    height: var(--size);
+    border-radius: 50%;
+    opacity: var(--fade);
+    background: #fff;
+    animation: festive-fall var(--time) linear var(--delay) infinite;
+}
+
+@keyframes festive-fall {
+    50% {
+        transform: translate3d(var(--drift), 50cqh, 0);
+    }
+
+    100% {
+        transform: translate3d(0, calc(100cqh + 24px), 0);
+    }
+}
+
+/* The hat sits over the lion's crown. */
+.brand-mark {
+    position: relative;
+}
+
+.festive-hat {
+    position: absolute;
+    top: -13px;
+    left: 9px;
+    width: 38px;
+    height: 29px;
+    pointer-events: none;
+    transform: rotate(6deg);
+}
+
+@media (max-width: 560px) {
+    .festive-ribbon {
+        font-size: 0.74rem;
+    }
+
+    .festive-snow i:nth-child(n + 13) {
+        display: none;
+    }
+}
+
+/* Still snow: flakes rest where they are instead of falling. */
+@media (prefers-reduced-motion: reduce) {
+    .festive-snow i {
+        top: var(--rest);
+        animation: none;
+    }
+}
+
+@media print {
+    .festive-ribbon,
+    .festive-snow,
+    .festive-hat {
+        display: none;
+    }
+}

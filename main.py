@@ -233,7 +233,7 @@ def _api_catalog():
 # The page links its stylesheet and script by content, so a deploy's page never
 # runs beside an older copy of either that a browser kept from before the
 # no-cache header existed.
-VERSIONED_ASSETS = ("/static/style.css", "/static/script.js")
+VERSIONED_ASSETS = ("/static/style.css", "/static/script.js", "/static/festive.css")
 
 
 @lru_cache(maxsize=None)

@@ -414,6 +414,85 @@ test('club codes stay distinct before fixtures teach the official ones', () => {
     assert.equal(app.utils.teamCode('Manchester City'), 'MC1');
 });
 
+// The 2026/27 season's real deadlines around Christmas, with `finished`
+// Gameweeks marked up to and including the one given.
+const winter = (finishedTo = 0) => [
+    [14, '2026-12-05T11:00:00Z'], [16, '2026-12-19T11:00:00Z'],
+    [17, '2026-12-26T11:00:00Z'], [18, '2026-12-29T18:00:00Z'],
+    [19, '2027-01-01T18:30:00Z'], [20, '2027-01-05T18:00:00Z'],
+    [21, '2027-01-16T11:00:00Z']
+].map(([id, deadline_time]) => ({ id, deadline_time, finished: id <= finishedTo }));
+
+test('the Christmas look runs from 1 December until FPL finishes the last festive Gameweek', () => {
+    const { festive } = loadApp(async () => response({}));
+    const on = (time, finishedTo) => festive.current(winter(finishedTo), Date.parse(time));
+
+    assert.equal(on('2026-11-30T23:59:59Z', 0), null);
+    assert.equal(on('2026-12-01T00:00:00Z', 0), 2026);
+    assert.equal(on('2026-12-25T12:00:00Z', 16), 2026);
+    // New Year's Gameweek is over, but the festive programme has one more.
+    assert.equal(on('2027-01-04T12:00:00Z', 19), 2026);
+    assert.equal(on('2027-01-07T23:00:00Z', 19), 2026);
+    // FPL marks Gameweek 20 finished: Christmas is done, whatever the time.
+    assert.equal(on('2027-01-07T23:00:00Z', 20), null);
+    // Even if it never does, the next deadline ends it.
+    assert.equal(on('2027-01-16T10:59:59Z', 19), 2026);
+    assert.equal(on('2027-01-16T11:00:00Z', 19), null);
+});
+
+test('the Christmas look follows each season\'s own Gameweeks, and needs them', () => {
+    const { festive } = loadApp(async () => response({}));
+    const next = winter().map(event => ({
+        ...event, deadline_time: event.deadline_time.replace(/^\d{4}/, year => String(Number(year) + 1))
+    }));
+
+    assert.equal(festive.current(next, Date.parse('2027-08-20T12:00:00Z')), null);
+    assert.equal(festive.current(next, Date.parse('2027-12-10T12:00:00Z')), 2027);
+    assert.equal(festive.current([], Date.parse('2026-12-25T12:00:00Z')), null);
+    assert.equal(festive.current([{ id: 1, deadline_time: null }], Date.parse('2026-12-25T12:00:00Z')), null);
+});
+
+test('fresh Gameweeks turn the Christmas look on or off, and ?festive=on forces it', async () => {
+    let served = winter(16);
+    class ChristmasDay extends Date {
+        static now() { return Date.parse('2026-12-25T12:00:00Z'); }
+    }
+    const window = { location: { search: '' } };
+    const app = loadApp(async () => response({ results: served }), { Date: ChristmasDay, URLSearchParams, window });
+    const { festive } = app;
+    const calls = [];
+    festive.show = (year, hatOnly) => { festive.shown = true; calls.push([year, hatOnly]); };
+
+    await app.dataLoader.loadEvents(true);
+    await app.dataLoader.loadEvents(true);
+    assert.deepEqual(calls, [[2026, false]]);
+
+    served = winter(20);
+    await app.dataLoader.loadEvents(true);
+    assert.equal(festive.shown, false);
+
+    window.location.search = '?festive=on';
+    festive.apply();
+    assert.deepEqual(calls[1], [null, false]);
+});
+
+test('hiding the greeting and snow is remembered for that Christmas only', () => {
+    const store = new Map();
+    const localStorage = {
+        getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value)
+    };
+    const { festive } = loadApp(async () => response({}), { localStorage });
+
+    festive.hide(null);
+    assert.equal(store.size, 0);
+    festive.hide(2026);
+    assert.equal(festive.hidden(2026), true);
+    assert.equal(festive.hidden(2027), false);
+
+    assert.match(festive.greeting(new Date('2026-12-31T23:59:59Z')), /Merry Christmas/);
+    assert.match(festive.greeting(new Date('2027-01-01T00:00:00Z')), /Happy New Year/);
+});
+
 test('the app opens on a live Gameweek, and on the next deadline once it finishes', () => {
     const app = loadApp(async () => response({}));
     const opening = list => app.gameweekManager.openingGameweek(list).id;

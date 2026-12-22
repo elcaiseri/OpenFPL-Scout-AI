@@ -699,6 +699,23 @@
         <p class="dialog-source">Player, club, price, ownership and availability from the official FPL API.</p>
     </dialog>
 
+    <!-- The Christmas look. Inert until script.js finds the Premier League's
+         festive fixtures under way, and taken away once they finish. -->
+    <template id="festive-template" data-styles="/static/festive.css">
+        <aside class="festive-ribbon" aria-label="Season's greetings">
+            <span aria-hidden="true">🎄</span>
+            <p><strong class="festive-greeting">Merry Christmas from OpenFPL.</strong> Good luck through the festive fixtures.</p>
+            <button class="festive-close" type="button" aria-label="Hide the greeting and snow">✕</button>
+        </aside>
+        <div class="festive-snow" aria-hidden="true"></div>
+        <svg class="festive-hat" viewBox="0 0 76 58" aria-hidden="true" focusable="false">
+            <path d="M12 44C14 22 28 7 44 7c12 0 21 8 24 22-7-5-12-5-15-2 5 5 8 11 9 17z" fill="#e11d3f"/>
+            <path d="M44 7c12 0 21 8 24 22-7-5-12-5-15-2-1-8-4-15-9-20z" fill="#a80f2c"/>
+            <rect x="5" y="40" width="63" height="14" rx="7" fill="#fff"/>
+            <circle cx="68" cy="31" r="7" fill="#fff"/>
+        </svg>
+    </template>
+
     <script src="/static/script.js"></script>
 </body>
 

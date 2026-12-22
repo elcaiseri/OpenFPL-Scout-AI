@@ -347,6 +347,7 @@ const dataLoader = {
         const payload = await utils.fetchJson(CONFIG.endpoints.events);
         appState.eventsCache = payload.results || [];
         appState.eventsTimestamp = Date.now();
+        festive.apply(appState.eventsCache);
         return appState.eventsCache;
     },
 
@@ -1210,6 +1211,135 @@ const teamRating = {
     }
 };
 
+// The Christmas look: snow, a greeting and the lion's hat. The Premier League
+// decides when it ends. Its festive programme is the run of Gameweeks from
+// Boxing Day to 7 January, and the look goes once FPL marks the last of them
+// finished, so nobody has to take it down. It returns every 1 December.
+// `?festive=on` shows it on any day.
+const festive = {
+    storageKey: 'openfpl.festiveHidden',
+    flakes: 24,
+    parts: [],
+    shown: false,
+
+    // The Christmas of the season's Gameweeks, as its year, while it is on;
+    // otherwise null. UK time is UTC in December and January.
+    current(events, now = Date.now()) {
+        const dated = (events || [])
+            .map(event => ({ finished: event.finished, deadline: new Date(event.deadline_time || NaN) }))
+            .filter(event => !Number.isNaN(event.deadline.getTime()))
+            .sort((a, b) => a.deadline - b.deadline);
+        const programme = dated.filter(({ deadline }) => {
+            const day = deadline.toISOString().slice(5, 10);
+            return day >= '12-26' || day <= '01-07';
+        });
+        const last = programme[programme.length - 1];
+        if (!last) return null;
+        const first = programme[0].deadline;
+        const year = first.getUTCFullYear() - (first.getUTCMonth() === 0 ? 1 : 0);
+        if (now < Date.UTC(year, 11, 1)) return null;
+        // The next Gameweek's deadline ends it too, should FPL never mark the
+        // last festive one finished.
+        const next = dated.find(event => event.deadline > last.deadline);
+        if (last.finished || (next && now >= next.deadline.getTime())) return null;
+        return year;
+    },
+
+    forced() {
+        try {
+            return new URLSearchParams(window.location.search).get('festive') === 'on';
+        } catch (error) {
+            return false;
+        }
+    },
+
+    hidden(year) {
+        try {
+            return localStorage.getItem(this.storageKey) === String(year);
+        } catch (error) {
+            return false;
+        }
+    },
+
+    greeting(now = new Date()) {
+        return now.getUTCMonth() === 0
+            ? 'Happy New Year from OpenFPL.' : 'Merry Christmas from OpenFPL.';
+    },
+
+    apply(events = []) {
+        const forced = this.forced();
+        const year = this.current(events);
+        if (!forced && year === null) this.remove();
+        else if (!this.shown) this.show(year, !forced && this.hidden(year));
+    },
+
+    // The hat stays for a visitor who hid the greeting and snow.
+    show(year, hatOnly) {
+        const template = document.getElementById('festive-template');
+        const header = document.querySelector?.('.header');
+        if (!template?.content || !header) return;
+        this.shown = true;
+        const styles = document.createElement('link');
+        styles.rel = 'stylesheet';
+        styles.href = template.dataset.styles;
+        this.parts = [styles];
+        // Nothing is drawn before its styles arrive, or if they never do.
+        styles.addEventListener('load', () => {
+            if (!this.shown) return;
+            const content = template.content.cloneNode(true);
+            const [ribbon, snow, hat] = ['ribbon', 'snow', 'hat']
+                .map(name => content.querySelector(`.festive-${name}`));
+            header.querySelector('.brand-mark').append(hat);
+            this.parts.push(hat);
+            if (hatOnly) return;
+            ribbon.querySelector('.festive-greeting').textContent = this.greeting();
+            ribbon.querySelector('.festive-close').addEventListener('click', () => {
+                ribbon.remove();
+                snow.remove();
+                header.querySelector('.brand').focus({ preventScroll: true });
+                this.hide(year);
+            });
+            snow.innerHTML = this.snow();
+            header.before(ribbon);
+            header.prepend(snow);
+            this.parts.push(ribbon, snow);
+        });
+        document.head.append(styles);
+    },
+
+    // Remembered for this Christmas only; a preview is not remembered.
+    hide(year) {
+        if (year === null) return;
+        try {
+            localStorage.setItem(this.storageKey, String(year));
+        } catch (error) {
+            // Private browsing or blocked storage: it returns next visit.
+        }
+    },
+
+    remove() {
+        this.parts.forEach(part => part.remove());
+        this.parts = [];
+        this.shown = false;
+    },
+
+    // Flakes spread evenly by steps that never line up, not at random, so
+    // the snow looks the same on every visit and never clumps.
+    snow() {
+        const spread = (index, step) => (index * step) % 1;
+        return Array.from({ length: this.flakes }, (_, index) => {
+            const time = 11 + spread(index, 0.382) * 10;
+            return `<i style="--x:${(spread(index, 0.618) * 98 + 1).toFixed(1)}%;`
+                + `--size:${(3 + spread(index, 0.471) * 5).toFixed(1)}px;`
+                + `--fade:${(0.35 + spread(index, 0.293) * 0.45).toFixed(2)};`
+                + `--time:${time.toFixed(1)}s;`
+                + `--delay:-${(spread(index, 0.755) * time).toFixed(1)}s;`
+                + `--drift:${(spread(index, 0.537) * 60 - 30).toFixed(0)}px;`
+                + `--rest:${(spread(index, 0.755) * 94 + 2).toFixed(1)}%"></i>`;
+        }).join('');
+    }
+};
+
 // The Gameweek and rated team live in the address bar (?gw=12&team=123456), so
 // a view can be bookmarked or shared. The opening Gameweek is left out, so a
 // plain link always opens the newest one. replaceState keeps Back for leaving.
@@ -1511,6 +1641,7 @@ const interactions = {
 const app = {
     init() {
         interactions.init();
+        festive.apply();
         this.start();
     },
 
@@ -1568,6 +1699,7 @@ window.FPLScoutApp = {
     teamRating,
     recentTeams,
     savedSquad,
+    festive,
     shareLink,
     tableSorting,
     interactions,
