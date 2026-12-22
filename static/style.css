@@ -3864,6 +3864,27 @@ select {
     border-left: 1px solid rgba(11, 4, 16, 0.2);
 }
 
+/* Two scores side by side fit only at a smaller size, on phones above all. */
+.dialog-score:has(.dialog-live:not([hidden])) strong {
+    font-size: 3rem;
+}
+
+@media (max-width: 480px) {
+    .dialog-score:has(.dialog-live:not([hidden])) {
+        gap: clamp(3px, 4vw - 10px, 7px);
+        padding: 18px 14px;
+    }
+
+    .dialog-score:has(.dialog-live:not([hidden])) strong {
+        font-size: clamp(1.4rem, 15.6vw - 1.5rem, 2.5rem);
+    }
+
+    .dialog-score .dialog-live {
+        gap: clamp(3px, 4vw - 10px, 7px);
+        padding-left: 10px;
+    }
+}
+
 /* Fixture cards open their match's FPL highlights. */
 button.fixture-card {
     display: block;
