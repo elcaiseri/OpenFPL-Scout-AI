@@ -313,7 +313,7 @@ wheels = [
 
 [[package]]
 name = "openfpl-scout-ai"
-version = "6.6.1"
+version = "6.6.2"
 source = { virtual = "." }
 dependencies = [
     { name = "aiofiles" },
