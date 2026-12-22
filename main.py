@@ -150,9 +150,8 @@ app = FastAPI(
 # that download used to hold up the squad prediction.
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
-# Python 3.9's built-in table lacks .woff2 and .webp, and the slim image has
-# no /etc/mime.types to add them, so StaticFiles would mislabel the display
-# font and the logo.
+# Registered here so the display font and the logo are labelled right whatever
+# table the Python build carries; the slim image has no /etc/mime.types.
 mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("image/webp", ".webp")
 

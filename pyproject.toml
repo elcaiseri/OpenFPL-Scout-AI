@@ -3,7 +3,7 @@ name = "OpenFPL-Scout-AI"
 version = "6.6.0"
 description = "An AI-powered Fantasy Premier League Scout that uses Ridge, XGBoost, CatBoost, and MLP models to predict player points and optimize FPL team selection."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.12,<3.13"
 
 dependencies = [
     "pandas>=2.0.3",
@@ -24,4 +24,16 @@ train = [
     "xgboost-cpu==2.1.4; sys_platform == 'linux' and platform_machine == 'x86_64'",
     "xgboost>=1.7.6; sys_platform != 'linux' or platform_machine != 'x86_64'",
     "catboost>=1.2",
+]
+
+# The saved models are read back by the libraries that wrote them, and a newer
+# release may load them differently or not at all. Move these on only together
+# with a retrain. (xgboost-cpu is pinned above.)
+[tool.uv]
+constraint-dependencies = [
+    "numpy==2.0.2",
+    "scipy==1.13.1",
+    "scikit-learn==1.6.1",
+    "catboost==1.2.8",
+    "xgboost==2.1.4",
 ]

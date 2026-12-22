@@ -14,7 +14,7 @@ variable, for example to label a preview build ``6.7.0-rc1``.
 """
 
 import os
-import re
+import tomllib
 from importlib import metadata
 from pathlib import Path
 from typing import Optional
@@ -28,22 +28,12 @@ FALLBACK = "0.0.0"
 
 
 def pyproject_version(path: Path = PYPROJECT) -> Optional[str]:
-    """Read ``version`` from the ``[project]`` table of a pyproject.toml.
-
-    Python 3.9 has no tomllib, and this one key needs no TOML parser: the
-    table runs from its header to the next ``[...]`` header.
-    """
+    """Read ``version`` from the ``[project]`` table of a pyproject.toml."""
     try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
+        project = tomllib.loads(path.read_text(encoding="utf-8")).get("project", {})
+    except (OSError, tomllib.TOMLDecodeError):
         return None
-    table = re.search(r"^\[project\][ \t]*$(.*?)(?=^\[|\Z)", text, re.M | re.S)
-    if not table:
-        return None
-    match = re.search(
-        r"""^version[ \t]*=[ \t]*["']([^"']+)["']""", table.group(1), re.M
-    )
-    return match.group(1).strip() if match else None
+    return project.get("version")
 
 
 def installed_version() -> Optional[str]:
