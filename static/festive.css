@@ -1,6 +1,11 @@
 /* OpenFPL's Christmas look. script.js (`festive`) loads this file only while
    the Premier League's festive fixtures are on, so it costs nothing after. */
 
+:root {
+    --festive-stripe: repeating-linear-gradient(115deg, #fff 0 9px, #e11d3f 9px 18px, #fff 18px 27px, #0b7a4b 27px 36px);
+    --festive-drift: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 24' preserveAspectRatio='none'%3E%3Cpath fill='%23fff' d='M0 24V13C90 3 170 5 270 12s190 9 290-1 190-9 290 0 230 7 350-3v16z'/%3E%3C/svg%3E");
+}
+
 /* A candy stripe along the header's top edge. */
 .festive-stripe {
     position: absolute;
@@ -8,7 +13,7 @@
     z-index: 2;
     height: 4px;
     pointer-events: none;
-    background: repeating-linear-gradient(115deg, #fff 0 9px, #e11d3f 9px 18px, #fff 18px 27px, #0b7a4b 27px 36px);
+    background: var(--festive-stripe);
 }
 
 .festive-close {
@@ -82,7 +87,114 @@
     transform: rotate(6deg);
 }
 
+/* The AI squad: the same stripe and snow on the pitch, under the cards, with
+   some of it settled along the bottom. */
+.festive-pitch {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    overflow: hidden;
+    pointer-events: none;
+    border-radius: inherit;
+}
+
+.festive-pitch::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 -1px;
+    height: 24px;
+    background: var(--festive-drift) 0 0 / 100% 100%;
+}
+
+/* The captain wears the hat; the armband keeps the other corner. */
+.player-card.captain::after {
+    content: "";
+    position: absolute;
+    top: -17px;
+    left: -10px;
+    width: 38px;
+    height: 29px;
+    pointer-events: none;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 76 58'%3E%3Cpath fill='%23e11d3f' d='M12 44C14 22 28 7 44 7c12 0 21 8 24 22-7-5-12-5-15-2 5 5 8 11 9 17z'/%3E%3Cpath fill='%23a80f2c' d='M44 7c12 0 21 8 24 22-7-5-12-5-15-2-1-8-4-15-9-20z'/%3E%3Crect x='5' y='40' width='63' height='14' rx='7' fill='%23fff'/%3E%3Ccircle cx='68' cy='31' r='7' fill='%23fff'/%3E%3C/svg%3E") 0 0 / contain no-repeat;
+    transform: scaleX(-1) rotate(14deg);
+}
+
+/* An injury flag uses that corner, and matters more. */
+.player-card.captain:has(.card-alert)::after {
+    display: none;
+}
+
+/* Everything else that changes with the Gameweek is trimmed to match: a stripe
+   on panels, match cards, tables and dialogs, and settled snow on the figures.
+   Colours that carry meaning (FDR, live, captain) keep theirs. */
+.gameweek-panel,
+.official-pulse,
+.team-rating-form,
+.rating-verdict,
+.fixture-card {
+    position: relative;
+}
+
+.gameweek-panel::before,
+.team-rating-form::before,
+.rating-verdict::before,
+.fixture-card::before,
+.player-dialog::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    background: var(--festive-stripe) 0 0 / 100% 4px no-repeat;
+}
+
+/* These scroll sideways; the stripe stays put. */
+.table-shell::before,
+.fixture-grid-shell::before {
+    content: "";
+    position: sticky;
+    left: 0;
+    display: block;
+    height: 4px;
+    background: var(--festive-stripe);
+}
+
+.player-card:not(.is-playing, .placeholder)::before {
+    background: var(--festive-stripe);
+}
+
+.stat-card::before,
+.official-pulse::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    background: var(--festive-drift) 0 100% / 100% 10px no-repeat;
+}
+
+/* The same drift, hanging from the top edge. */
+.stat-card::before {
+    transform: scaleY(-1);
+}
+
 @media (max-width: 560px) {
+    .player-card.captain::after {
+        top: -12px;
+        left: -5px;
+        width: 26px;
+        height: 20px;
+    }
+
+    .festive-pitch::after {
+        height: 14px;
+    }
+
+    /* One line of text here, with no room for snow. */
+    .engine-card::before {
+        display: none;
+    }
+
     /* Clear of the deadline panel above it. */
     .festive-close {
         bottom: 3px;
@@ -106,7 +218,14 @@
     .festive-stripe,
     .festive-close,
     .festive-snow,
-    .festive-hat {
+    .festive-hat,
+    .festive-pitch,
+    .player-card.captain::after {
         display: none;
+    }
+
+    :root {
+        --festive-stripe: none;
+        --festive-drift: none;
     }
 }

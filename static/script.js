@@ -1727,6 +1727,7 @@ const festive = {
     storageKey: 'openfpl.festiveHidden',
     flakes: 24,
     parts: [],
+    pitchWatch: null,
     shown: false,
 
     // The Christmas of the season's Gameweeks, as its year, while it is on;
@@ -1789,24 +1790,38 @@ const festive = {
         styles.addEventListener('load', () => {
             if (!this.shown) return;
             const content = template.content.cloneNode(true);
-            const [stripe, close, snow, hat] = ['stripe', 'close', 'snow', 'hat']
+            const [stripe, close, snow, hat, pitch] = ['stripe', 'close', 'snow', 'hat', 'pitch']
                 .map(name => content.querySelector(`.festive-${name}`));
+            const pitchSnow = pitch.querySelector('.festive-snow');
             header.querySelector('.brand-mark').append(hat);
             header.prepend(stripe);
-            this.parts.push(hat, stripe);
+            this.parts.push(hat, stripe, pitch);
+            this.dressPitch(pitch);
             if (withoutSnow) return;
             close.addEventListener('click', () => {
                 close.remove();
                 snow.remove();
+                pitchSnow.remove();
                 header.querySelector('.brand').focus({ preventScroll: true });
                 this.hide(year);
             });
-            snow.innerHTML = this.snow();
+            snow.innerHTML = pitchSnow.innerHTML = this.snow();
             header.prepend(snow);
             header.append(close);
             this.parts.push(snow, close);
         });
         document.head.append(styles);
+    },
+
+    // Drawing a squad replaces everything on the pitch, so the decorations go
+    // back each time, first, where the cards cover them.
+    dressPitch(decorations) {
+        const dress = () => {
+            if (decorations.parentNode !== dom.pitch) dom.pitch.prepend(decorations);
+        };
+        this.pitchWatch = new MutationObserver(dress);
+        this.pitchWatch.observe(dom.pitch, { childList: true });
+        dress();
     },
 
     // Remembered for this Christmas only; a preview is not remembered.
@@ -1820,6 +1835,8 @@ const festive = {
     },
 
     remove() {
+        this.pitchWatch?.disconnect();
+        this.pitchWatch = null;
         this.parts.forEach(part => part.remove());
         this.parts = [];
         this.shown = false;

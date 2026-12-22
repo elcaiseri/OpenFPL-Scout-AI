@@ -490,6 +490,34 @@ test('fresh Gameweeks turn the Christmas look on or off, and ?festive=on forces 
     assert.deepEqual(calls[1], [null, false]);
 });
 
+test('the pitch keeps its Christmas decorations when a new squad is drawn', () => {
+    let redrawn;
+    let watching = false;
+    class MutationObserver {
+        constructor(callback) { redrawn = callback; }
+        observe() { watching = true; }
+        disconnect() { watching = false; }
+    }
+    const { document, festive } = loadApp(async () => response({}), { MutationObserver });
+    const pitch = document.getElementById('pitch');
+    const decorations = { parentNode: null, remove() { this.parentNode = null; } };
+    let added = 0;
+    pitch.prepend = part => { part.parentNode = pitch; added += 1; };
+
+    festive.parts = [decorations];
+    festive.dressPitch(decorations);
+    assert.equal(added, 1);
+    redrawn(); // Its own change to the pitch must not add them again.
+    assert.equal(added, 1);
+    decorations.parentNode = null; // A new squad replaced the pitch's content.
+    redrawn();
+    assert.equal(added, 2);
+
+    festive.remove();
+    assert.equal(watching, false);
+    assert.equal(decorations.parentNode, null);
+});
+
 test('hiding the snow is remembered for that Christmas only', () => {
     const store = new Map();
     const localStorage = {
