@@ -11,8 +11,9 @@ uv run python -m unittest discover -s tests
 node --test tests/frontend_loading.test.cjs
 ```
 
-For local development, run `uv run uvicorn main:app --reload`. Live predictions
-require model files at the paths in `config/config.yaml`. Keep generated models,
+For local development, run `uv run --all-groups uvicorn main:app --reload`;
+`--all-groups` adds the libraries the saved models need. The app does not start
+without model files at the paths in `config/config.yaml`. Keep generated models,
 data and local `.env` credentials out of Git. Use fixtures and mocked FPL
 responses for repeatable tests.
 
