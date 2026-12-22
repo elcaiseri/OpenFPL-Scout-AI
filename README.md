@@ -59,9 +59,12 @@ Requirements: Python 3.12 and
 `config/config.yaml`; generated models are not stored in Git.
 
 ```bash
-uv sync
+uv sync --all-groups
 uv run uvicorn main:app --reload
 ```
+
+`--all-groups` adds scikit-learn, XGBoost, and CatBoost, which the saved models
+need to load. A plain `uv sync` is enough to run the tests.
 
 Run the test suite with:
 
