@@ -97,6 +97,18 @@ below, whatever the permission status, set:
 FPL_DATA_ACKNOWLEDGE_PERMISSION_PENDING=false
 ```
 
+### Versioning
+
+The version is set in one place, `[project] version` in `pyproject.toml`, and
+the API reports it from there. Bump it with one command, which updates
+`pyproject.toml` and `uv.lock` together:
+
+```bash
+uv version --bump minor   # or --bump patch / --bump major, or: uv version 6.7.0
+```
+
+`OPENFPL_VERSION=6.7.0-rc1` overrides it for one deployment without a commit.
+
 ## Docker
 
 The image intentionally excludes generated data and model artifacts. Mount the

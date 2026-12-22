@@ -149,4 +149,5 @@ models:
     year: 2026-2027
     weight: 0.037356
 
-version: "6.5.0"
+# The app version lives in pyproject.toml only (see src/version.py):
+# bump it with `uv version --bump minor`.

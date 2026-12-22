@@ -1,6 +1,7 @@
 # OpenFPL Scout AI Team API
 
-Version: 6.5.0
+Version: see `version` in `GET /api`. It is set in one place, `[project] version`
+in `pyproject.toml`; see [Versioning](#versioning).
 
 OpenFPL Scout AI Team generates player projections and a positional 15-player squad.
 The public official Fantasy Premier League API remains the authoritative
@@ -198,7 +199,7 @@ its venue (`"Chelsea (H) / Tottenham (A)"`).
   "scout_team": [],
   "player_points": [],
   "gameweek": 1,
-  "version": "6.5.0",
+  "version": "6.6.0",
   "source": "official-fpl+fpl-data",
   "frozen": true,
   "forecast_captured_at": "2026-08-29T09:58:12+00:00",
@@ -235,6 +236,23 @@ wait for a prediction already under way. After a cold start, the public
 squad may be answered the same way from the open Gameweek's archived
 forecast, if it is under an hour old (`prediction_restore_max_age_seconds`),
 was made by the running models, and availability has not changed since.
+
+## Versioning
+
+The app's version is set in one place: `[project] version` in
+`pyproject.toml`. `src/version.py` reads it at startup, and the API catalog
+(`GET /api`), the OpenAPI document and the `version` of each squad and rating
+response all report it. To release, bump it with uv, which rewrites
+`pyproject.toml` and `uv.lock` together:
+
+```bash
+uv version --bump minor   # 6.6.0 -> 6.7.0; or --bump patch / --bump major
+uv version 6.7.0          # or set it outright
+```
+
+A deployment can override it without a commit by setting `OPENFPL_VERSION`
+(for example `OPENFPL_VERSION=6.7.0-rc1` on a preview build); `.env` may set it
+locally.
 
 ## Historical model training
 
