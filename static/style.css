@@ -66,7 +66,15 @@ body::after {
     font-size: 0.62rem;
     font-weight: 800;
     letter-spacing: 0.16em;
+    writing-mode: vertical-rl;
     pointer-events: none;
+}
+
+/* It lives in the margin beside the page; without one it would cover content. */
+@media (max-width: 1339px) {
+    body::after {
+        display: none;
+    }
 }
 
 .ambient {
@@ -629,7 +637,7 @@ select {
     z-index: 1;
     margin-top: 23px;
     font-family: var(--font-display);
-    font-size: clamp(2rem, 4vw, 3.1rem);
+    font-size: clamp(1.5rem, 2.9vw, 2.6rem);
     line-height: 0.85;
     letter-spacing: -0.025em;
 }
@@ -2934,6 +2942,14 @@ select {
     .engine-card {
         grid-column: span 2;
     }
+
+    .stat-value {
+        font-size: 2rem;
+    }
+
+    .stat-name {
+        font-size: 1.05rem;
+    }
 }
 
 /* Small tablet */
@@ -2977,10 +2993,6 @@ select {
     body {
         padding: 0;
         background-size: 32px 32px, 32px 32px, auto, auto, auto;
-    }
-
-    body::after {
-        display: none;
     }
 
     .container {
@@ -3170,10 +3182,13 @@ select {
         border-radius: 8px;
     }
 
-    /* The squad is the product: on a phone, decorative proof chips and the
-       engine card give way so the pitch starts sooner. */
+    /* The squad is the product: on a phone, decorative proof chips and most
+       of the engine card give way so the pitch starts sooner. One line stays,
+       for the version that made the prediction. */
     .hero-proof,
-    .engine-card {
+    .engine-card .stat-topline,
+    .engine-grid,
+    .engine-card::after {
         display: none;
     }
 
@@ -3351,6 +3366,20 @@ select {
 
     .stat-value.stat-name {
         font-size: 1rem;
+    }
+
+    /* Holds its height while the version loads, so the pitch does not jump. */
+    .stat-card.engine-card {
+        min-height: 1.3rem;
+        padding: 0;
+        text-align: center;
+        border: 0;
+        background: none;
+    }
+
+    .engine-card .stat-label {
+        margin-top: 0;
+        line-height: 1.3rem;
     }
 }
 
