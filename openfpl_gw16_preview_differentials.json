@@ -1,0 +1,104 @@
+{
+ "gameweek": 16,
+ "source": "preview",
+ "captured_at": "2026-12-18T09:41:27.617270+00:00",
+ "max_owned": 10.0,
+ "picks": [
+  {
+   "id": 384,
+   "element_type": 1,
+   "web_name": "Donnarumma",
+   "team_name": "Manchester City",
+   "opponent_team_name": "Hull",
+   "was_home": true,
+   "gameweek": 16,
+   "expected_points": 3.5906967243,
+   "fixture_count": 1,
+   "owned": 6.4
+  },
+  {
+   "id": 350,
+   "element_type": 1,
+   "web_name": "A.Becker",
+   "team_name": "Liverpool",
+   "opponent_team_name": "Tottenham",
+   "was_home": true,
+   "gameweek": 16,
+   "expected_points": 3.532495845,
+   "fixture_count": 1,
+   "owned": 4.9
+  },
+  {
+   "id": 566,
+   "element_type": 2,
+   "web_name": "Silva",
+   "team_name": "Bournemouth",
+   "opponent_team_name": "Coventry",
+   "was_home": true,
+   "gameweek": 16,
+   "expected_points": 4.3596097263,
+   "fixture_count": 1,
+   "owned": 6.7
+  },
+  {
+   "id": 579,
+   "element_type": 2,
+   "web_name": "Araujo",
+   "team_name": "Liverpool",
+   "opponent_team_name": "Tottenham",
+   "was_home": true,
+   "gameweek": 16,
+   "expected_points": 4.2444812583,
+   "fixture_count": 1,
+   "owned": 5.5
+  },
+  {
+   "id": 236,
+   "element_type": 3,
+   "web_name": "Dewsbury-Hall",
+   "team_name": "Everton",
+   "opponent_team_name": "Nottingham Forest",
+   "was_home": false,
+   "gameweek": 16,
+   "expected_points": 4.1493361062,
+   "fixture_count": 1,
+   "owned": 7.0
+  },
+  {
+   "id": 127,
+   "element_type": 3,
+   "web_name": "Gomez",
+   "team_name": "Brighton",
+   "opponent_team_name": "Ipswich",
+   "was_home": true,
+   "gameweek": 16,
+   "expected_points": 4.0970530419,
+   "fixture_count": 1,
+   "owned": 4.4
+  },
+  {
+   "id": 223,
+   "element_type": 4,
+   "web_name": "Mateta",
+   "team_name": "Crystal Palace",
+   "opponent_team_name": "Sunderland",
+   "was_home": false,
+   "gameweek": 16,
+   "expected_points": 3.5577054335,
+   "fixture_count": 1,
+   "owned": 3.3
+  },
+  {
+   "id": 138,
+   "element_type": 4,
+   "web_name": "Kostoulas",
+   "team_name": "Brighton",
+   "opponent_team_name": "Ipswich",
+   "was_home": true,
+   "gameweek": 16,
+   "expected_points": 3.4354234248,
+   "fixture_count": 1,
+   "owned": 5.3
+  }
+ ]
+}

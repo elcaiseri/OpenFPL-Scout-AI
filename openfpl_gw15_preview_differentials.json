@@ -1,0 +1,104 @@
+{
+ "gameweek": 15,
+ "source": "preview",
+ "captured_at": "2026-12-11T09:41:33.225420+00:00",
+ "max_owned": 10.0,
+ "picks": [
+  {
+   "id": 350,
+   "element_type": 1,
+   "web_name": "A.Becker",
+   "team_name": "Liverpool",
+   "opponent_team_name": "Leeds",
+   "was_home": true,
+   "gameweek": 15,
+   "expected_points": 3.5712382623,
+   "fixture_count": 1,
+   "owned": 4.9
+  },
+  {
+   "id": 226,
+   "element_type": 1,
+   "web_name": "Pickford",
+   "team_name": "Everton",
+   "opponent_team_name": "Brighton",
+   "was_home": false,
+   "gameweek": 15,
+   "expected_points": 3.569388559,
+   "fixture_count": 1,
+   "owned": 8.0
+  },
+  {
+   "id": 362,
+   "element_type": 2,
+   "web_name": "Jacquet",
+   "team_name": "Liverpool",
+   "opponent_team_name": "Leeds",
+   "was_home": true,
+   "gameweek": 15,
+   "expected_points": 4.2390732388,
+   "fixture_count": 1,
+   "owned": 7.4
+  },
+  {
+   "id": 533,
+   "element_type": 2,
+   "web_name": "Mukiele",
+   "team_name": "Sunderland",
+   "opponent_team_name": "Nottingham Forest",
+   "was_home": true,
+   "gameweek": 15,
+   "expected_points": 3.8887580246,
+   "fixture_count": 1,
+   "owned": 1.5
+  },
+  {
+   "id": 45,
+   "element_type": 3,
+   "web_name": "McGinn",
+   "team_name": "Aston Villa",
+   "opponent_team_name": "Coventry",
+   "was_home": false,
+   "gameweek": 15,
+   "expected_points": 3.9827458966,
+   "fixture_count": 1,
+   "owned": 4.1
+  },
+  {
+   "id": 236,
+   "element_type": 3,
+   "web_name": "Dewsbury-Hall",
+   "team_name": "Everton",
+   "opponent_team_name": "Brighton",
+   "was_home": false,
+   "gameweek": 15,
+   "expected_points": 3.8915317004,
+   "fixture_count": 1,
+   "owned": 7.0
+  },
+  {
+   "id": 26,
+   "element_type": 4,
+   "web_name": "Havertz",
+   "team_name": "Arsenal",
+   "opponent_team_name": "Bournemouth",
+   "was_home": true,
+   "gameweek": 15,
+   "expected_points": 3.2205793707,
+   "fixture_count": 1,
+   "owned": 5.7
+  },
+  {
+   "id": 271,
+   "element_type": 4,
+   "web_name": "Muniz",
+   "team_name": "Fulham",
+   "opponent_team_name": "Brentford",
+   "was_home": true,
+   "gameweek": 15,
+   "expected_points": 3.1184747179,
+   "fixture_count": 1,
+   "owned": 1.0
+  }
+ ]
+}
