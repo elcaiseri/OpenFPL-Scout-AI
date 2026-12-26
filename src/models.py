@@ -53,6 +53,10 @@ class TeamRatingModel(BaseModel):
     # Single transfers that raise the squad's projection within the bank, best
     # first; empty unless transfers_open (see src/transfers.py).
     transfers: List[Dict[str, Any]] = Field(default_factory=list)
+    # The same 15 players in their best XI, armband and bench order, with
+    # what changed; null unless transfers_open and the squad can field a
+    # legal XI (see src/lineup.py).
+    optimized_lineup: Optional[Dict[str, Any]] = None
     # Clubs with more than three of the squad's players, e.g. after a
     # real-life transfer; FPL's next transfer out must come from one.
     clubs_over_limit: Dict[str, int] = Field(default_factory=dict)

@@ -340,6 +340,43 @@ class APISchemaTests(unittest.TestCase):
         self.assertFalse(result.transfers_open)
         self.assertEqual(result.transfers, [])
 
+    def test_team_rating_carries_the_optimized_lineup_before_the_deadline(self):
+        scout = TransferScout()
+        predict = scout.get_official_predictions
+
+        def with_a_better_bench_defender(gameweek, **options):
+            predictions = predict(gameweek, **options)
+            predictions.loc[predictions["id"] == 13, "expected_points"] = 8.0
+            return predictions
+
+        scout.get_official_predictions = with_a_better_bench_defender
+        with patch("main.scout", scout, create=True):
+            result = asyncio.run(rate_public_manager_team(entry_id=123, gameweek=1))
+
+        lineup = result.optimized_lineup
+        self.assertTrue(lineup["changed"])
+        self.assertEqual(
+            lineup["changes"]["captain"], {"from": "Player 1", "to": "Player 13"}
+        )
+        self.assertGreater(lineup["rating"], result.rating)
+        # The rating itself still describes the published lineup.
+        self.assertEqual(result.captain, "Player 1")
+        self.assertEqual(result.squad[12]["id"], 13)
+        self.assertEqual(result.squad[12]["role"], "")
+
+    def test_a_closed_gameweek_has_no_optimized_lineup(self):
+        for scout in (
+            TransferScout(frozen=True),
+            TransferScout(deadline="2000-01-01T10:00:00Z"),
+        ):
+            with self.subTest(frozen=scout.frozen):
+                with patch("main.scout", scout, create=True):
+                    result = asyncio.run(
+                        rate_public_manager_team(entry_id=123, gameweek=1)
+                    )
+
+                self.assertIsNone(result.optimized_lineup)
+
     def test_a_player_now_unavailable_is_not_suggested_despite_the_forecast(self):
         # The forecast still gives player 16 availability_factor 1.0.
         for official in (

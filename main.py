@@ -22,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from src.auth import verify_api_key
+from src.lineup import optimize_lineup
 from src.logger import get_logger
 from src.models import (
     APICatalogModel,
@@ -1260,6 +1261,9 @@ async def rate_public_manager_team(
                 )
             )
         )
+        optimized_lineup = (
+            optimize_lineup(squad, benchmark_records) if transfers_open else None
+        )
         manager_name = " ".join(
             str(manager.get(field) or "").strip()
             for field in ("player_first_name", "player_last_name")
@@ -1283,6 +1287,7 @@ async def rate_public_manager_team(
             bank=bank,
             transfers_open=transfers_open,
             transfers=transfers,
+            optimized_lineup=optimized_lineup,
             clubs_over_limit=clubs_over_limit(squad),
             active_chip=picks_payload.get("active_chip") or None,
             transfer_cost=int(

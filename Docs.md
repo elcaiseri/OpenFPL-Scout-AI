@@ -182,6 +182,19 @@ names clubs with more than three of the squad's players, which a real-life
 transfer can cause: FPL then requires the next transfer out to come from that
 club, so only those sales are suggested.
 
+While `transfers_open` is true, `optimized_lineup` arranges the manager's own
+15 players into their best legal XI, armband and bench order; it is `null`
+once the deadline has passed, or if the squad cannot field a legal XI.
+`picks` lists all 15 with their `id`, `pick_position`, `role` (`"captain"`,
+`"vice"` or empty) and `multiplier`, and `rating` is the score of that
+arrangement. `changes` holds `starts` (`in` and `out` names), `captain` and
+`vice` (`from` and `to`, or `null` if unchanged) and `bench` (the new order of
+the three outfield substitutes, or `null`); `changed` is true if any of these
+differ. Projections are compared to two decimals, and ties keep the published
+choice. `gain` is the increase in the XI's projected points with one armband,
+leaving chips out. The top-level `rating`, `projected_points`, `captain` and
+`squad` still describe the published lineup.
+
 Projections are made per fixture: double-gameweek players receive the sum of
 both matches, and players whose club has no fixture receive zero. Model points
 are multiplied by `availability_factor`, the player's current official chance
