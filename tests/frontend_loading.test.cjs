@@ -1133,6 +1133,33 @@ test('an open page returns to the published lineup at the deadline, even without
     assert.equal(shownPlayer(app, 10).role, 'captain');
 });
 
+test('the deadline closes the optimizer without replacing the AI squad on screen', () => {
+    let tick = null;
+    const app = loadApp(async () => response({}), { setInterval: callback => { tick = callback; return 1; } });
+    const deadline = Date.parse('2026-11-21T11:00:00Z');
+    let now = deadline - 60000;
+    app.utils.now = () => now;
+    app.appState.events = [{ id: 11, is_next: true, deadline_time: '2026-11-21T11:00:00Z' }];
+    app.appState.currentGameweek = 11;
+    app.appState.currentData = squad;
+    app.appState.squadMode = 'rating';
+    app.teamRating.render(lineupRating());
+    app.teamRating.toggleLineup();
+    app.teamRating.setMode('scout');
+    app.dashboardRenderer.startCountdown('2026-11-21T11:00:00Z');
+    const toggle = app.document.getElementById('lineup-toggle');
+    assert.equal(app.appState.squadMode, 'scout');
+    assert.equal(toggle.disabled, false);
+    const scoutSquad = app.appState.shownSquad;
+    assert.equal(scoutSquad.players, squad.scout_team);
+
+    now = deadline + 60000;
+    tick();
+    assert.equal(app.appState.shownSquad, scoutSquad);
+    assert.equal(toggle.disabled, true);
+    assert.equal(toggle.textContent, 'Lineup optimizer closed');
+});
+
 test('a rating shown again after the AI squad keeps its team in the address bar and in the shared link', async () => {
     let shared = null;
     const navigator = { clipboard: { writeText: async url => { shared = url; } } };
