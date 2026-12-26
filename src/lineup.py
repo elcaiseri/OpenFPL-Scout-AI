@@ -35,13 +35,13 @@ def _starting_points(
     captain: Optional[Mapping[str, Any]],
     vice: Optional[Mapping[str, Any]],
 ) -> float:
-    """Points the XI projects, with one armband and no chip.
+    """Points the XI projects as shown, with one armband and no chip.
 
     The vice-captain only counts when the captain does not start.
     """
     armband = next((player for player in (captain, vice) if player in starters), None)
-    total = sum(_expected_points(player) for player in starters)
-    return total + (_expected_points(armband) if armband else 0.0)
+    total = sum(_shown_points(player) for player in starters)
+    return total + (_shown_points(armband) if armband else 0.0)
 
 
 def _pair_swaps(

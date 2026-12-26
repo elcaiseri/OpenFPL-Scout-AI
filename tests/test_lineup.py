@@ -77,6 +77,18 @@ class OptimizeLineupTests(unittest.TestCase):
     def test_a_gain_too_small_to_show_changes_nothing(self):
         self.assert_unchanged(squad(p13=xpts(4.004)))
 
+    def test_a_gain_is_counted_as_shown(self):
+        # 2.8135 shows as 2.81 and 2.8184 as 2.82: a swap that reads +0.01.
+        low = {f"p{index}": xpts(1.0) for index in (12, 14, 15)}
+        players = squad(p13=xpts(2.8184), p5=xpts(2.8135), **low)
+
+        result = optimize_lineup(players, BENCHMARK)
+
+        self.assertEqual(
+            result["changes"]["starts"], [{"in": "Player 13", "out": "Player 5"}]
+        )
+        self.assertEqual(result["gain"], 0.01)
+
     def test_the_formation_can_change(self):
         result = optimize_lineup(squad(p14=xpts(7.0), p11=xpts(1.0)), BENCHMARK)
 
