@@ -989,6 +989,150 @@ test('a squad over the club limit is told why only those sales are suggested', (
     assert.equal(note.hidden, true);
 });
 
+const lineupPositions = ['Goalkeeper', ...Array(4).fill('Defender'), ...Array(4).fill('Midfielder'),
+    ...Array(2).fill('Forward'), 'Goalkeeper', 'Defender', 'Midfielder', 'Forward'];
+
+// Player 13 comes in for Player 5 and takes the armband from Player 10.
+function lineupRating(extra = {}, lineup = {}) {
+    const roles = { 10: 'captain', 6: 'vice' };
+    const order = [1, 2, 3, 4, 13, 6, 7, 8, 9, 10, 11, 12, 14, 15, 5];
+    return {
+        entry_id: 1, team_name: 'Mine', gameweek: 11, picks_gameweek: 10, rating: 70,
+        bank: 0.5, transfers_open: true, transfers: [],
+        squad: lineupPositions.map((position, index) => ({
+            id: index + 1, web_name: `Player ${index + 1}`, team_name: 'Arsenal', element_type: position,
+            expected_points: 4, pick_position: index + 1, role: roles[index + 1] || ''
+        })),
+        optimized_lineup: {
+            changed: true, gain: 5, rating: 77,
+            picks: order.map((id, index) => ({
+                id, pick_position: index + 1, multiplier: 1,
+                role: { 13: 'captain', 10: 'vice' }[id] || ''
+            })),
+            changes: {
+                starts: [{ in: 'Player 13', out: 'Player 5' }],
+                captain: { from: 'Player 10', to: 'Player 13' },
+                vice: { from: 'Player 6', to: 'Player 10' },
+                bench: ['Player 14', 'Player 15', 'Player 5']
+            },
+            ...lineup
+        },
+        ...extra
+    };
+}
+
+const shownPlayer = (app, id) => app.appState.shownSquad.players.find(player => player.id === id);
+
+test('optimizing redraws the lineup with a note of the changes, and undo restores it', () => {
+    const app = loadApp(async () => response({}));
+    const toggle = app.document.getElementById('lineup-toggle');
+    const note = app.document.getElementById('lineup-note');
+    app.teamRating.render(lineupRating());
+    assert.equal(toggle.textContent, 'Optimize my lineup');
+    assert.equal(toggle.disabled, false);
+    assert.equal(note.hidden, true);
+
+    app.teamRating.toggleLineup();
+    assert.equal(toggle.textContent, 'Undo changes');
+    assert.equal(note.hidden, false);
+    for (const text of [
+        'Lineup optimized · +5.00 xPts · rating 70 → 77', 'Player 13 for Player 5',
+        'Player 13 (was Player 10)', 'Player 10 (was Player 6)',
+        '1 Player 14 · 2 Player 15 · 3 Player 5',
+        'Make these changes in the FPL app before the deadline.'
+    ]) assert.ok(note.innerHTML.includes(text), text);
+    assert.equal(shownPlayer(app, 13).role, 'captain');
+    assert.equal(shownPlayer(app, 5).pick_position, 15);
+    // The score and the rating kept for sharing stay the published ones.
+    assert.equal(app.document.getElementById('rating-score').textContent, '70');
+    assert.equal(app.appState.ratingData.squad[12].role, '');
+
+    app.teamRating.toggleLineup();
+    assert.equal(toggle.textContent, 'Optimize my lineup');
+    assert.equal(note.hidden, true);
+    assert.equal(shownPlayer(app, 10).role, 'captain');
+    assert.equal(shownPlayer(app, 5).pick_position, 5);
+});
+
+test('the note lists only what changed, a rating only when it rises, and escapes names', () => {
+    const app = loadApp(async () => response({}));
+    const note = app.document.getElementById('lineup-note');
+    const none = { starts: [], captain: null, vice: null, bench: null };
+    const optimize = lineup => {
+        app.teamRating.render(lineupRating({}, lineup));
+        app.teamRating.toggleLineup();
+        return note.innerHTML;
+    };
+
+    const doubtful = optimize({ gain: 0.02, rating: 69, changes: { ...none, starts: [{ in: '<img src=x>', out: 'Player 5' }] } });
+    assert.match(doubtful, /Lineup optimized · \+0\.02 xPts/);
+    assert.doesNotMatch(doubtful, /→|Captain|Vice|Bench/);
+    assert.match(doubtful, /&lt;img src=x&gt; for Player 5/);
+
+    const reordered = optimize({ gain: 0, rating: 70, changes: { ...none, bench: ['A', 'B', 'C'] } });
+    assert.doesNotMatch(reordered, /xPts/);
+    assert.match(reordered, /1 A · 2 B · 3 C/);
+
+    assert.match(optimize({ changed: false, gain: 0, rating: 70, changes: none }),
+        /Your lineup is already the best we can find\./);
+    assert.equal(app.document.getElementById('lineup-toggle').textContent, 'Optimize my lineup');
+});
+
+test('the optimizer is closed, with its reason, after the deadline or without a legal lineup', () => {
+    const app = loadApp(async () => response({}));
+    const toggle = app.document.getElementById('lineup-toggle');
+    const reason = app.document.getElementById('lineup-toggle-note');
+
+    app.teamRating.render(lineupRating({ transfers_open: false, optimized_lineup: null }));
+    assert.equal(toggle.disabled, true);
+    assert.equal(toggle.textContent, 'Lineup optimizer closed');
+    assert.equal(reason.textContent, 'Lineups are locked: the Gameweek 11 deadline has passed.');
+    app.teamRating.toggleLineup();
+    assert.equal(app.appState.lineupOptimized, false);
+
+    app.teamRating.render(lineupRating({ optimized_lineup: null }));
+    assert.equal(toggle.disabled, true);
+    assert.equal(reason.textContent, 'This squad has no legal starting XI to optimize.');
+});
+
+test('an optimized lineup survives a look at the AI squad, but not another team', () => {
+    const app = loadApp(async () => response({}));
+    const note = app.document.getElementById('lineup-note');
+    app.appState.currentGameweek = 11;
+    app.appState.currentData = squad;
+    app.teamRating.render(lineupRating());
+    app.teamRating.toggleLineup();
+
+    app.teamRating.setMode('scout');
+    app.teamRating.setMode('rating');
+    assert.equal(note.hidden, false);
+    assert.equal(shownPlayer(app, 13).role, 'captain');
+
+    app.teamRating.render(lineupRating({ entry_id: 2 }));
+    assert.equal(note.hidden, true);
+    assert.equal(shownPlayer(app, 10).role, 'captain');
+});
+
+test('an open page returns to the published lineup at the deadline, even without a bank', () => {
+    let tick = null;
+    const app = loadApp(async () => response({}), { setInterval: callback => { tick = callback; return 1; } });
+    const deadline = Date.parse('2026-11-21T11:00:00Z');
+    let now = deadline - 60000;
+    app.utils.now = () => now;
+    app.appState.events = [{ id: 11, is_next: true, deadline_time: '2026-11-21T11:00:00Z' }];
+    app.appState.squadMode = 'rating';
+    app.teamRating.render(lineupRating({ bank: null }));
+    app.teamRating.toggleLineup();
+    app.dashboardRenderer.startCountdown('2026-11-21T11:00:00Z');
+    assert.equal(shownPlayer(app, 13).role, 'captain');
+
+    now = deadline + 60000;
+    tick();
+    assert.equal(app.document.getElementById('lineup-toggle').disabled, true);
+    assert.equal(app.document.getElementById('lineup-note').hidden, true);
+    assert.equal(shownPlayer(app, 10).role, 'captain');
+});
+
 test('a rating shown again after the AI squad keeps its team in the address bar and in the shared link', async () => {
     let shared = null;
     const navigator = { clipboard: { writeText: async url => { shared = url; } } };

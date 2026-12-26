@@ -2133,6 +2133,43 @@ select {
     line-height: 1.4;
 }
 
+.lineup-note {
+    margin-top: 14px;
+    padding: 12px;
+    font-size: 0.72rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    border: 1px solid rgba(200, 255, 50, 0.3);
+    border-radius: var(--radius-sm);
+    background: rgba(200, 255, 50, 0.07);
+}
+
+.lineup-note-title {
+    color: var(--lime);
+    font-weight: 900;
+}
+
+.lineup-changes {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px 12px;
+    margin: 8px 0;
+}
+
+.lineup-changes dt {
+    color: var(--muted);
+    font-weight: 700;
+}
+
+.lineup-changes dd {
+    margin: 0;
+}
+
+.lineup-note-hint {
+    color: var(--muted);
+    font-size: 0.62rem;
+}
+
 .rating-transfers {
     margin-top: 14px;
 }
