@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from src.lineup import optimize_lineup
+from src.lineup import lineup_as_picked, optimize_lineup
 from src.team_rating import rate_manager_team
 
 POSITIONS = [1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 1, 2, 3, 4]
@@ -152,6 +152,101 @@ class OptimizeLineupTests(unittest.TestCase):
         players = squad(p1={"element_type": None}, p12={"element_type": None})
 
         self.assertIsNone(optimize_lineup(players, BENCHMARK))
+
+
+def picks(captain=10, vice=6):
+    """The picks a manager made, as (element, position, multiplier, roles)."""
+    return [
+        {
+            "element": slot,
+            "position": slot,
+            "multiplier": 0 if slot > 11 else 2 if slot == captain else 1,
+            "is_captain": slot == captain,
+            "is_vice_captain": slot == vice,
+        }
+        for slot in range(1, 16)
+    ]
+
+
+def published(made, automatic_subs, multipliers=None):
+    """The same picks once FPL has made its substitutions, in slot order."""
+    after = {pick["element"]: dict(pick) for pick in made}
+    for sub in automatic_subs:
+        incoming, outgoing = after[sub["element_in"]], after[sub["element_out"]]
+        for field in ("position", "multiplier"):
+            incoming[field], outgoing[field] = outgoing[field], incoming[field]
+    for element, multiplier in (multipliers or {}).items():
+        after[element]["multiplier"] = multiplier
+    return sorted(after.values(), key=lambda pick: pick["position"])
+
+
+def sub(element_in, element_out):
+    return {
+        "entry": 1,
+        "event": 15,
+        "element_in": element_in,
+        "element_out": element_out,
+    }
+
+
+class LineupAsPickedTests(unittest.TestCase):
+    def test_a_substitution_is_undone(self):
+        subs = [sub(13, 5)]
+        after = published(picks(), subs)
+        self.assertEqual((after[4]["element"], after[4]["multiplier"]), (13, 1))
+
+        self.assertEqual(lineup_as_picked(after, subs), picks())
+
+    def test_substitutions_that_share_a_slot_are_undone_last_first(self):
+        subs = [sub(13, 5), sub(14, 13)]
+        after = published(picks(), subs)
+        self.assertEqual([after[i]["element"] for i in (4, 12, 13)], [14, 5, 13])
+
+        self.assertEqual(lineup_as_picked(after, subs), picks())
+
+    def test_a_substituted_captain_gets_the_armband_back(self):
+        subs = [sub(14, 10)]
+        after = published(picks(), subs, multipliers={14: 1, 6: 2})
+
+        self.assertEqual(lineup_as_picked(after, subs), picks())
+
+    def test_a_captain_nobody_could_replace_gets_the_armband_back(self):
+        after = published(picks(), [], multipliers={10: 0, 6: 2})
+
+        self.assertEqual(lineup_as_picked(after, []), picks())
+
+    def test_bench_boost_counts_the_bench(self):
+        after = published(picks(), [], multipliers={i: 1 for i in range(12, 16)})
+
+        self.assertEqual(lineup_as_picked(after, [], "bboost"), after)
+
+    def test_triple_captain_returns_to_the_captain(self):
+        subs = [sub(14, 10)]
+        after = published(picks(), subs, multipliers={14: 1, 6: 3})
+
+        restored = lineup_as_picked(after, subs, "3xc")
+
+        self.assertEqual(restored, published(picks(), [], multipliers={10: 3}))
+
+    def test_picks_without_substitutions_stay_equal(self):
+        self.assertEqual(lineup_as_picked(picks(), []), picks())
+
+    def test_the_published_picks_are_not_edited(self):
+        subs = [sub(14, 10)]
+        after = published(picks(), subs, multipliers={14: 1, 6: 2})
+        before = copy.deepcopy(after)
+
+        lineup_as_picked(after, subs)
+
+        self.assertEqual(after, before)
+
+    def test_a_substitution_with_an_unknown_player_is_skipped(self):
+        subs = [sub(13, 5)]
+        after = published(picks(), subs)
+
+        self.assertEqual(
+            lineup_as_picked(after, [sub(99, 4), *subs, sub(12, 99)]), picks()
+        )
 
 
 if __name__ == "__main__":

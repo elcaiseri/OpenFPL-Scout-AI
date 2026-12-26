@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from src.auth import verify_api_key
-from src.lineup import optimize_lineup
+from src.lineup import lineup_as_picked, optimize_lineup
 from src.logger import get_logger
 from src.models import (
     APICatalogModel,
@@ -1209,8 +1209,17 @@ async def rate_public_manager_team(
             for player in prediction_records
             if player.get("id") is not None
         }
+        picks = picks_payload.get("picks", [])
+        if picks_gameweek < prediction_gameweek:
+            # FPL's automatic substitutions do not carry over to a later
+            # Gameweek. In the published one they stand, and it is scored so.
+            picks = lineup_as_picked(
+                picks,
+                picks_payload.get("automatic_subs") or [],
+                picks_payload.get("active_chip"),
+            )
         squad = []
-        for pick in picks_payload.get("picks", []):
+        for pick in picks:
             player_id = int(pick.get("element") or 0)
             official = pick.get("player") or {}
             prediction = predictions_by_id.get(player_id)

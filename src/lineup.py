@@ -73,6 +73,40 @@ def _armband_change(
     return {"from": _name(before) if before else None, "to": _name(after)}
 
 
+def lineup_as_picked(
+    picks: Sequence[Mapping[str, Any]],
+    automatic_subs: Sequence[Mapping[str, Any]],
+    active_chip: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Return copies of the picks as they were before FPL's substitutions.
+
+    FPL writes its automatic substitutions, and an armband that passed to the
+    vice-captain, into the published picks. Neither carries over: the manager's
+    own lineup returns for the next Gameweek.
+    """
+    restored = [dict(pick) for pick in picks]
+    by_element = {pick.get("element"): pick for pick in restored}
+    # Last first, as a later substitution can move a player an earlier one did.
+    for substitution in reversed(automatic_subs):
+        incoming = by_element.get(substitution.get("element_in"))
+        outgoing = by_element.get(substitution.get("element_out"))
+        if incoming is None or outgoing is None:
+            continue
+        incoming["position"], outgoing["position"] = (
+            outgoing["position"],
+            incoming["position"],
+        )
+
+    for pick in restored:
+        if pick.get("is_captain"):
+            pick["multiplier"] = 3 if active_chip == "3xc" else 2
+        elif pick["position"] <= 11 or active_chip == "bboost":
+            pick["multiplier"] = 1
+        else:
+            pick["multiplier"] = 0
+    return sorted(restored, key=lambda pick: pick["position"])
+
+
 def optimize_lineup(
     squad: Sequence[Mapping[str, Any]], benchmark: Sequence[Mapping[str, Any]]
 ) -> Optional[Dict[str, Any]]:
