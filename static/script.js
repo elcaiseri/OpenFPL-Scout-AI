@@ -75,6 +75,8 @@ const appState = {
     shownPlayers: new Map(),
     // Whether the rating's transfer suggestions were opened with their button.
     transfersShown: false,
+    // Whether the rating's optimized lineup was asked for with its button.
+    lineupOptimized: false,
     // The List view's order: a column and a direction.
     tableSort: { key: 'xpts', direction: 'desc' },
     tableRows: [],
@@ -381,6 +383,8 @@ const dom = new Proxy({}, {
             ratingTransferList: 'rating-transfer-list', ratingBank: 'rating-bank',
             ratingClubLimit: 'rating-club-limit',
             transfersToggle: 'transfers-toggle', transfersToggleNote: 'transfers-toggle-note',
+            lineupToggle: 'lineup-toggle', lineupToggleNote: 'lineup-toggle-note',
+            lineupNote: 'lineup-note',
             shareRating: 'share-rating',
             credits: 'credits', playerDialog: 'player-dialog', dialogClose: 'dialog-close',
             dialogPositionBadge: 'dialog-position-badge', dialogPlayerName: 'dialog-player-name',
@@ -713,6 +717,13 @@ const dashboardRenderer = {
             const rating = appState.ratingData;
             if (rating && !dom.transfersToggle.disabled && utils.deadlinePassed(rating.gameweek)) {
                 teamRating.transfers(rating);
+            }
+            // So does the optimizer, and the published lineup comes back. It
+            // needs no bank, so it can be open when transfers are not.
+            if (rating && !dom.lineupToggle.disabled && utils.deadlinePassed(rating.gameweek)) {
+                appState.lineupOptimized = false;
+                teamRating.lineup(rating);
+                if (appState.squadMode === 'rating') teamRating.showSquad(rating);
             }
         };
         update();
@@ -1556,9 +1567,12 @@ const teamRating = {
     },
 
     render(data) {
-        // A new rating starts with its suggestions closed; showing the same
-        // one again keeps them as they were.
-        if (appState.ratingData !== data) appState.transfersShown = false;
+        // A new rating starts with its suggestions closed and its published
+        // lineup; showing the same one again keeps both as they were.
+        if (appState.ratingData !== data) {
+            appState.transfersShown = false;
+            appState.lineupOptimized = false;
+        }
         appState.ratingData = data;
         const score = utils.number(data.rating, 0);
         dom.ratingScore.textContent = String(Math.round(score));
@@ -1576,6 +1590,7 @@ const teamRating = {
             .map(item => `<li>${utils.escapeHtml(item)}</li>`).join('');
         dom.ratingRisks.innerHTML = (data.risks || [])
             .map(item => `<li>${utils.escapeHtml(item)}</li>`).join('');
+        this.lineup(data);
         this.transfers(data);
         this.live(data);
         // Also when a rating already loaded is shown again (AI squad → Rate
@@ -1584,9 +1599,7 @@ const teamRating = {
         dom.teamRatingResult.hidden = false;
         dom.squadDisplay.hidden = false;
         dom.squadTools.hidden = false;
-        dashboardRenderer.squad(data.squad || [], {
-            subtitle: `${data.team_name || 'Your team'} · AI score ${Math.round(score)}/100`
-        });
+        this.showSquad(data);
     },
 
     // The rated team's live score, once one of the players it counts has
@@ -1604,6 +1617,89 @@ const teamRating = {
         if (live.cost) notes.push(`${live.net} after the −${live.cost} transfer hit`);
         dom.ratingLiveNote.textContent = notes.join(' · ');
         dom.ratingLiveNote.hidden = !notes.length;
+    },
+
+    // A lineup can be optimized until the deadline, checked here as well as by
+    // the server, and only for a squad that can field a legal XI.
+    lineupWindow(data) {
+        const gameweek = Number(data.gameweek);
+        if (!data.transfers_open || utils.deadlinePassed(gameweek)) {
+            return {
+                open: false,
+                reason: Number.isFinite(gameweek)
+                    ? `Lineups are locked: the Gameweek ${gameweek} deadline has passed.`
+                    : 'Lineups are locked for this Gameweek.'
+            };
+        }
+        if (!data.optimized_lineup) {
+            return { open: false, reason: 'This squad has no legal starting XI to optimize.' };
+        }
+        return { open: true, reason: '' };
+    },
+
+    toggleLineup() {
+        const data = appState.ratingData;
+        if (!data || !this.lineupWindow(data).open) return;
+        appState.lineupOptimized = !appState.lineupOptimized;
+        this.lineup(data);
+        if (data.optimized_lineup.changed) this.showSquad(data);
+    },
+
+    // The optimizer's button and its note of what changed.
+    lineup(data) {
+        const access = this.lineupWindow(data);
+        const shown = access.open && appState.lineupOptimized;
+        const optimized = data.optimized_lineup;
+        dom.lineupToggle.disabled = !access.open;
+        dom.lineupToggle.textContent = !access.open ? 'Lineup optimizer closed'
+            : shown && optimized.changed ? 'Undo changes' : 'Optimize my lineup';
+        dom.lineupToggle.setAttribute('aria-expanded', String(shown));
+        dom.lineupToggleNote.textContent = access.reason;
+        dom.lineupToggleNote.hidden = access.open;
+        dom.lineupNote.hidden = !shown;
+        if (!shown) return;
+        if (!optimized.changed) {
+            dom.lineupNote.innerHTML = '<p class="lineup-note-title">Your lineup is already the best we can find.</p>';
+            return;
+        }
+        const name = value => utils.escapeHtml(value);
+        const armband = change => change
+            && `${name(change.to)}${change.from ? ` (was ${name(change.from)})` : ''}`;
+        const { starts, captain, vice, bench } = optimized.changes;
+        const rows = [
+            ['Start', starts.map(swap => `${name(swap.in)} for ${name(swap.out)}`).join(', ')],
+            ['Captain', armband(captain)],
+            ['Vice', armband(vice)],
+            ['Bench', bench?.map((player, index) => `${index + 1} ${name(player)}`).join(' · ')]
+        ].filter(([, text]) => text);
+        const summary = ['Lineup optimized'];
+        const gain = utils.number(optimized.gain, 0);
+        if (gain > 0) summary.push(`+${gain.toFixed(2)} xPts`);
+        // A doubtful player can add xPts and still lower the rating, so only a
+        // rise is mentioned.
+        const before = Math.round(utils.number(data.rating, 0));
+        const after = Math.round(utils.number(optimized.rating, 0));
+        if (after > before) summary.push(`rating ${before} → ${after}`);
+        dom.lineupNote.innerHTML = `
+            <p class="lineup-note-title">${summary.join(' · ')}</p>
+            <dl class="lineup-changes">${rows.map(([label, text]) => `<dt>${label}</dt><dd>${text}</dd>`).join('')}</dl>
+            <p class="lineup-note-hint">Make these changes in the FPL app before the deadline.</p>`;
+    },
+
+    // The rated squad on the pitch: the published lineup, or the optimized one
+    // while it is asked for. The rating's own data is never changed.
+    showSquad(data) {
+        const team = data.team_name || 'Your team';
+        const optimized = appState.lineupOptimized && this.lineupWindow(data).open
+            && data.optimized_lineup.changed;
+        let players = data.squad || [];
+        let subtitle = `${team} · AI score ${Math.round(utils.number(data.rating, 0))}/100`;
+        if (optimized) {
+            const picks = new Map(data.optimized_lineup.picks.map(pick => [pick.id, pick]));
+            players = players.map(player => ({ ...player, ...picks.get(player.id) }));
+            subtitle = `${team} · optimized lineup`;
+        }
+        dashboardRenderer.squad(players, { subtitle });
     },
 
     // Suggestions exist only before the deadline and with a published bank.
@@ -2123,6 +2219,7 @@ const interactions = {
         document.querySelectorAll('[data-squad-mode-link]').forEach(link => {
             link.addEventListener('click', () => this.openSquadMode(link.dataset.squadModeLink));
         });
+        dom.lineupToggle.addEventListener('click', () => teamRating.toggleLineup());
         dom.transfersToggle.addEventListener('click', () => teamRating.toggleTransfers());
         document.querySelectorAll('[data-fixture-view]').forEach(button => {
             button.addEventListener('click', () => fixtureGrid.show(button.dataset.fixtureView));
