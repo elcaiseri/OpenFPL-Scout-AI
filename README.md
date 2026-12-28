@@ -50,8 +50,13 @@ responsive web dashboard and FastAPI service.
 - Optional FPL Data enrichment can fill missing historical statistics from GW2
   without replacing official values.
 
-Squad selection is intentionally budget-free. Prices are returned for context
-but do not affect player projections or selection.
+Squad selection is intentionally budget-free by default: it is a benchmark
+of the best projected fifteen regardless of price, and prices do not affect
+player projections. A manager cannot buy that squad, though, so setting
+`inference.squad_budget_millions: 100.0` (or passing `budget=` to
+`select_optimal_team`) switches selection to the highest-projected fifteen
+that fits the budget, the positional quotas, and the per-club limit -- the
+squad a manager can actually buy.
 
 ## Run locally
 
