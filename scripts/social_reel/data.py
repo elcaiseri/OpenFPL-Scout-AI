@@ -51,7 +51,7 @@ CLUB_SHORT = {
 }
 
 SITE_URL = "openfpl.kassem.dev"
-ABOUT_LINE = "Free AI scout and fantasy football stats for the official FPL game."  # second line of every caption
+ABOUT_LINE = "Free AI Scout Team predictions and fantasy football stats for the official FPL game."  # second line of every caption
 
 # Differentials card: players outside the model's 15 owned by fewer than
 # DIFF_MAX_OWNED % of FPL managers, best DIFF_PER_POSITION by xP in each position.
