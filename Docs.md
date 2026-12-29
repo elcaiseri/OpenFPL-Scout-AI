@@ -3,7 +3,7 @@
 Version: see `version` in `GET /api`. It is set in one place, `[project] version`
 in `pyproject.toml`; see [Versioning](#versioning).
 
-OpenFPL Scout AI Team uses an AI model ensemble to generate player projections and
+OpenFPL Scout AI Team uses an AI model ensemble to generate AI Scout Team predictions and
 a positional 15-player squad.
 The public official Fantasy Premier League API remains the authoritative
 runtime source. From GW2, missing match-stat inputs can be filled by guarded

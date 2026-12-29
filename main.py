@@ -90,7 +90,7 @@ OPENAPI_TAGS = [
     {
         "name": "Scout AI",
         "description": (
-            "AI player projections, optimized squads, and manager team ratings "
+            "AI Scout Team predictions, optimized squads, and manager team ratings "
             "from a four-model ensemble."
         ),
     },
@@ -138,7 +138,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="OpenFPL Scout AI Team API",
     description=(
-        "Free AI-powered FPL scout using official Fantasy Premier League data with "
+        "Free AI Scout Team predictions using official Fantasy Premier League data with "
         "guarded historical-stat enrichment"
     ),
     version=APP_VERSION,
@@ -1361,7 +1361,7 @@ async def get_scout_team(
     "/api/gw/playerpoints",
     response_model=ResponseModel,
     tags=["Scout AI"],
-    summary="Generate and filter AI player projections",
+    summary="Generate and filter AI Scout Team predictions",
     operation_id="get_gameweek_player_predictions",
 )
 async def get_player_predictions(
