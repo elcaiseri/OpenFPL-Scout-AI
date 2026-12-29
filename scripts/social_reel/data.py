@@ -51,6 +51,7 @@ CLUB_SHORT = {
 }
 
 SITE_URL = "openfpl.kassem.dev"
+ABOUT_LINE = "Free fantasy football stats for the official FPL game."  # second line of every caption
 
 # Differentials card: players outside the model's 15 owned by fewer than
 # DIFF_MAX_OWNED % of FPL managers, best DIFF_PER_POSITION by xP in each position.
@@ -365,6 +366,7 @@ def caption(squad: Squad) -> str:
     c, v = squad.captain, squad.vice
     lines = [
         f"OpenFPL Scout AI — Gameweek {squad.gameweek} preview: the AI squad 🦁",
+        ABOUT_LINE,
         "",
         f"©️ Captain: {c.name} ({c.club_short}, vs {c.fixture}) — {c.xp:.1f} xP",
         f"Ⓥ Vice: {v.name} ({v.club_short}, vs {v.fixture}) — {v.xp:.1f} xP",

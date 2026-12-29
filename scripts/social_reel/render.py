@@ -559,7 +559,7 @@ class Reel:
         paste(base, self.lion(300), W / 2, 380, cl(p0 * 1.4), scale=0.6 + 0.4 * p0)
         p1, p2, p3 = eo(prog(t, 0.2, 0.5)), eo(prog(t, 0.5, 0.5)), eo(prog(t, 1.0, 0.5))
         disp(d, (W / 2, 610), "READ THE GAME.", 92, A(PAPER, p1))
-        disp(d, (W / 2, 712), "WIN THE GAMEWEEK.", 92, A(LIME, p1))
+        disp(d, (W / 2, 712), "PLAN YOUR GAMEWEEK.", 92, A(LIME, p1))
         d.text((W / 2, 800), "Ridge · XGBoost · CatBoost · MLP ensemble", font=font("sb", 30), fill=A(MUTED, p1),
                anchor="mm")
         for i, (value, label) in enumerate(REPORT_STATS):
