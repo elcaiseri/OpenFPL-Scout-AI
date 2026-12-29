@@ -699,7 +699,7 @@ const dashboardRenderer = {
     header(data) {
         const event = data.event;
         dom.gameweekInfo.textContent = `Gameweek ${data.gameweek}`;
-        dom.modelVersion.textContent = data.version ? `GW ${data.gameweek} · Model v${data.version}` : '';
+        dom.modelVersion.textContent = data.version ? `GW ${data.gameweek} · AI model v${data.version}` : '';
         dom.modelVersion.hidden = !data.version;
         dom.deadlineDate.textContent = event?.deadline_time
             ? utils.deadline(event.deadline_time)
@@ -933,7 +933,7 @@ const dashboardRenderer = {
 
     // Faint cards hold the squad's 2-5-5-3 shape while it loads, so the page
     // does not jump when the real cards arrive.
-    loading(message = 'Projecting the Gameweek…') {
+    loading(message = 'The AI is projecting the Gameweek…') {
         dom.modelVersion.hidden = true;
         dom.liveTotal.hidden = true;
         appState.shownSquad = null;

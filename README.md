@@ -3,8 +3,8 @@
 <img src="assets/openfpl-predictive-lion-frameless-2026-512.png" alt="OpenFPL Scout AI Team logo" width="160">
 
 OpenFPL is a free AI scout and fantasy football stats tool for Fantasy Premier
-League managers. It predicts player points and selects a complete 15-player squad for
-each Gameweek. It combines live official FPL data with a
+League managers. Its AI predicts player points and selects a complete
+15-player squad for each Gameweek. It combines live official FPL data with a
 Ridge, XGBoost, CatBoost, and MLP ensemble, then presents the result through a
 responsive web dashboard and FastAPI service.
 
