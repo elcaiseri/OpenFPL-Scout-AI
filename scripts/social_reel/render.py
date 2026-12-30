@@ -554,11 +554,11 @@ class Reel:
                        "Ownership from FPL at build time  ·  check team news")
 
     @staticmethod
-    def follow_pill(d: ImageDraw.ImageDraw, al: float) -> None:
-        """The closing cards' call to action. It ends above the voice-over's captions (y 1576)."""
-        d.rounded_rectangle([W / 2 - 410, 1474, W / 2 + 410, 1552], 39, fill=A(PLUM800, al), outline=A(LIME, al), width=4)
-        d.text((W / 2, 1513), "Subscribe & follow for every Gameweek", font=font("black", 34), fill=A(LIME, al),
-               anchor="mm")
+    def action_pills(d: ImageDraw.ImageDraw, al: float, comment: str) -> None:
+        """The closing cards' calls to action. They end above the voice-over's captions (y 1576)."""
+        for cx, text in ((W / 2 - 235, "Subscribe & follow"), (W / 2 + 235, comment)):
+            d.rounded_rectangle([cx - 222, 1474, cx + 222, 1554], 40, fill=A(PLUM800, al), outline=A(LIME, al), width=4)
+            d.text((cx, 1514), text, font=fit(text, "black", 34, 390), fill=A(LIME, al), anchor="mm")
 
     def s_outro(self, base: Image.Image, t: float) -> None:
         d = ImageDraw.Draw(base)
@@ -586,7 +586,7 @@ class Reel:
                fill=A(PAPER, p3), anchor="mm")
         d.text((W / 2, 1440), "Open source on GitHub  ·  @elcaiseri", font=font("m", 27), fill=A(MUTED, p3),
                anchor="mm")
-        self.follow_pill(d, eo(prog(t, 1.4, 0.4)))
+        self.action_pills(d, eo(prog(t, 1.4, 0.4)), "Comment your captain")
 
     # ---- composition ----
     def frame(self, T: float, progress: bool = True) -> Image.Image:

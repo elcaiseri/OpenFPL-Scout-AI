@@ -394,6 +394,7 @@ def caption(squad: Squad) -> str:
         "Built by a 4-model ensemble (Ridge · XGBoost · CatBoost · MLP), validated on a full held-out season.",
         f"Full 15, xP for every player and a free team rating 👉 {SITE_URL}",
         "",
+        "💬 Who's your captain this Gameweek? Tell us in the comments.",
         FOLLOW_LINE,
         "",
         "#FPL #FantasyPremierLeague #FPLCommunity #FPLTips #GW" + str(squad.gameweek),

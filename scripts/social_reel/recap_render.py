@@ -335,7 +335,7 @@ class RecapReel(Reel):
                fill=A(PAPER, p3), anchor="mm")
         d.text((W / 2, 1440), "Open source on GitHub  ·  @elcaiseri", font=font("m", 27), fill=A(MUTED, p3),
                anchor="mm")
-        self.follow_pill(d, eo(prog(t, 1.4, 0.4)))
+        self.action_pills(d, eo(prog(t, 1.4, 0.4)), "Comment your score")
 
 
 def build_recap(recap: Recap, out_dir: Path, video: bool = True) -> Dict[str, List[Path]]:

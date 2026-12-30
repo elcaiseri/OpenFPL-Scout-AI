@@ -313,6 +313,7 @@ def recap_caption(r: Recap) -> str:
          "Live forecasts now lock at the deadline."),
         f"GW{r.cta_gameweek} squad is live 👉 {SITE_URL}",
         "",
+        "💬 How many points did you get? Tell us in the comments.",
         FOLLOW_LINE,
         "",
         f"#FPL #FantasyPremierLeague #FPLCommunity #FPLTips #GW{sq.gameweek}",
