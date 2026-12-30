@@ -90,8 +90,8 @@ OPENAPI_TAGS = [
     {
         "name": "Scout AI",
         "description": (
-            "Model-ensemble player projections, optimized squads, and manager "
-            "team ratings."
+            "AI Scout Team predictions, optimized squads, and manager team ratings "
+            "from a four-model ensemble."
         ),
     },
     {
@@ -138,7 +138,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="OpenFPL Scout AI Team API",
     description=(
-        "AI-powered FPL Scout using official Fantasy Premier League data with "
+        "Free AI Scout Team predictions using official Fantasy Premier League data with "
         "guarded historical-stat enrichment"
     ),
     version=APP_VERSION,
@@ -1114,7 +1114,7 @@ async def _generate_scout_response(
     "/api/scout",
     response_model=ResponseModel,
     tags=["Scout AI"],
-    summary="Generate a public live scout squad",
+    summary="Generate a public live AI scout squad",
     operation_id="generate_public_scout_team",
 )
 async def generate_public_scout_team(
@@ -1173,7 +1173,7 @@ async def refresh_public_scout_predictions(
     "/api/scout/team-rating",
     response_model=TeamRatingModel,
     tags=["Scout AI"],
-    summary="Rate a published FPL manager squad",
+    summary="Rate a published FPL manager squad with AI",
     operation_id="rate_public_manager_team",
 )
 async def rate_public_manager_team(
@@ -1329,7 +1329,7 @@ async def rate_public_manager_team(
     "/api/scout",
     response_model=ResponseModel,
     tags=["Scout AI"],
-    summary="Generate an authenticated live scout squad",
+    summary="Generate an authenticated live AI scout squad",
     operation_id="generate_authenticated_scout_team",
 )
 async def generate_authenticated_scout_team(
@@ -1344,7 +1344,7 @@ async def generate_authenticated_scout_team(
     "/api/gw/scout",
     response_model=ResponseModel,
     tags=["Scout AI"],
-    summary="Generate an authenticated gameweek squad",
+    summary="Generate an authenticated AI gameweek squad",
     operation_id="get_gameweek_scout_team",
 )
 async def get_scout_team(
@@ -1361,7 +1361,7 @@ async def get_scout_team(
     "/api/gw/playerpoints",
     response_model=ResponseModel,
     tags=["Scout AI"],
-    summary="Generate and filter player projections",
+    summary="Generate and filter AI Scout Team predictions",
     operation_id="get_gameweek_player_predictions",
 )
 async def get_player_predictions(
