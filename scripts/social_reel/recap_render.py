@@ -331,10 +331,11 @@ class RecapReel(Reel):
         bw, bh = 840 * pulse, 136 * pulse
         d.rounded_rectangle([W / 2 - bw / 2, 1290 - bh / 2, W / 2 + bw / 2, 1290 + bh / 2], 68, fill=A(LIME, p3))
         d.text((W / 2, 1290), SITE_URL, font=font("black", 62), fill=A(INK950, p3), anchor="mm")
-        d.text((W / 2, 1410), "Free xP for every player  ·  Rate your team /100", font=font("sb", 29),
+        d.text((W / 2, 1396), "Free xP for every player  ·  Rate your team /100", font=font("sb", 29),
                fill=A(PAPER, p3), anchor="mm")
-        d.text((W / 2, 1462), "Open source on GitHub  ·  @elcaiseri", font=font("m", 27), fill=A(MUTED, p3),
+        d.text((W / 2, 1440), "Open source on GitHub  ·  @elcaiseri", font=font("m", 27), fill=A(MUTED, p3),
                anchor="mm")
+        self.follow_pill(d, eo(prog(t, 1.4, 0.4)))
 
 
 def build_recap(recap: Recap, out_dir: Path, video: bool = True) -> Dict[str, List[Path]]:

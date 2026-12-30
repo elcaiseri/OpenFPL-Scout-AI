@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from .data import ABOUT_LINE, DIFF_MAX_OWNED, SITE_URL, Differential, Player, Squad
+from .data import ABOUT_LINE, DIFF_MAX_OWNED, FOLLOW_LINE, SITE_URL, Differential, Player, Squad
 
 POSITION_ORDER = ("GK", "DEF", "MID", "FWD")
 
@@ -312,6 +312,8 @@ def recap_caption(r: Recap) -> str:
          + "after this gameweek's deadline, so it is not a live pick. "
          "Live forecasts now lock at the deadline."),
         f"GW{r.cta_gameweek} squad is live 👉 {SITE_URL}",
+        "",
+        FOLLOW_LINE,
         "",
         f"#FPL #FantasyPremierLeague #FPLCommunity #FPLTips #GW{sq.gameweek}",
     ]

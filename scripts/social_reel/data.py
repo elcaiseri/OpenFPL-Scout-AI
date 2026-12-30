@@ -51,6 +51,7 @@ CLUB_SHORT = {
 }
 
 SITE_URL = "openfpl.kassem.dev"
+FOLLOW_LINE = "🔔 Subscribe and follow for new AI Scout Team predictions every Gameweek."  # last line before the hashtags
 ABOUT_LINE = "Free AI Scout Team predictions and fantasy football stats for the official FPL game."  # second line of every caption
 
 # Differentials card: players outside the model's 15 owned by fewer than
@@ -392,6 +393,8 @@ def caption(squad: Squad) -> str:
         "",
         "Built by a 4-model ensemble (Ridge · XGBoost · CatBoost · MLP), validated on a full held-out season.",
         f"Full 15, xP for every player and a free team rating 👉 {SITE_URL}",
+        "",
+        FOLLOW_LINE,
         "",
         "#FPL #FantasyPremierLeague #FPLCommunity #FPLTips #GW" + str(squad.gameweek),
     ]

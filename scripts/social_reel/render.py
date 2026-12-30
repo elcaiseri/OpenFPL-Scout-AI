@@ -553,6 +553,13 @@ class Reel:
                        [(x, None) for x in self.sq.differentials], xp_value,
                        "Ownership from FPL at build time  ·  check team news")
 
+    @staticmethod
+    def follow_pill(d: ImageDraw.ImageDraw, al: float) -> None:
+        """The closing cards' call to action. It ends above the voice-over's captions (y 1576)."""
+        d.rounded_rectangle([W / 2 - 410, 1474, W / 2 + 410, 1552], 39, fill=A(PLUM800, al), outline=A(LIME, al), width=4)
+        d.text((W / 2, 1513), "Subscribe & follow for every Gameweek", font=font("black", 34), fill=A(LIME, al),
+               anchor="mm")
+
     def s_outro(self, base: Image.Image, t: float) -> None:
         d = ImageDraw.Draw(base)
         p0 = eback(prog(t, 0.0, 0.6))
@@ -575,10 +582,11 @@ class Reel:
         bw, bh = 840 * pulse, 136 * pulse
         d.rounded_rectangle([W / 2 - bw / 2, 1290 - bh / 2, W / 2 + bw / 2, 1290 + bh / 2], 68, fill=A(LIME, p3))
         d.text((W / 2, 1290), "openfpl.kassem.dev", font=font("black", 62), fill=A(INK950, p3), anchor="mm")
-        d.text((W / 2, 1410), "Free xP for every player  ·  Rate your team /100", font=font("sb", 29),
+        d.text((W / 2, 1396), "Free xP for every player  ·  Rate your team /100", font=font("sb", 29),
                fill=A(PAPER, p3), anchor="mm")
-        d.text((W / 2, 1462), "Open source on GitHub  ·  @elcaiseri", font=font("m", 27), fill=A(MUTED, p3),
+        d.text((W / 2, 1440), "Open source on GitHub  ·  @elcaiseri", font=font("m", 27), fill=A(MUTED, p3),
                anchor="mm")
+        self.follow_pill(d, eo(prog(t, 1.4, 0.4)))
 
     # ---- composition ----
     def frame(self, T: float, progress: bool = True) -> Image.Image:
