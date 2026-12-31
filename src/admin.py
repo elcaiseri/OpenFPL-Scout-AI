@@ -841,6 +841,31 @@ class ModelOverrideRequest(BaseModel):
     enabled: Optional[bool] = None
 
 
+class ModelChange(BaseModel):
+    name: str
+    weight: Optional[float] = Field(None, gt=0)
+    enabled: Optional[bool] = None
+
+
+class ModelOverridesRequest(BaseModel):
+    changes: List[ModelChange] = Field(..., min_length=1)
+
+
+@router.post("/models", summary="Live: apply several models' weights and on/off together")
+async def admin_set_models(request: ModelOverridesRequest):
+    """All the changes apply, or none do (409 if too few models would stay on)."""
+    scout = _scout()
+    changes = [change.model_dump(exclude_none=True) for change in request.changes]
+    try:
+        state = scout.set_model_overrides(changes)
+    except KeyError as error:
+        raise HTTPException(status_code=404, detail=f"Unknown model {error.args[0]!r}") from error
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    scout.record_admin_event("model-override", changes=changes)
+    return {"models": state}
+
+
 @router.post("/models/reset", summary="Live: remove every runtime model override")
 async def admin_reset_models():
     scout = _scout()

@@ -4213,7 +4213,7 @@ views.sandbox = {
                     views.sandbox.controls(target, payload, results);
                 } }, "Reset"),
                 h("button", { class: "btn danger", type: "button", onClick: () => sliders.reportValidity() && views.sandbox.applyLive(payload) }, "Apply weights live")),
-            h("p", { class: "small muted" }, "Locks and exclusions apply only here: the live squad always follows the projections."));
+            h("p", { class: "small muted" }, `Locks and exclusions apply only here: the live squad always follows the projections. Live needs at least ${Math.max(1, Number((payload.ensemble || {}).minimum_successful_models) || 1)} of ${models.length} models on; the sandbox can run fewer.`));
     },
 
     request() {
@@ -4266,22 +4266,31 @@ views.sandbox = {
         });
     },
 
-    async applyLive(payload) {
-        const settings = views.sandbox.settings;
+    /* The sandbox's weights as one live change, checked whole first: the
+       sandbox can run fewer models than the live service allows. */
+    liveChanges(payload, settings) {
         const changes = (payload.models || []).map((model) => {
             const weight = settings.weights[model.name];
-            return { name: model.name, enabled: weight > 0, weight: weight > 0 ? weight : undefined };
+            return weight > 0 ? { name: model.name, enabled: true, weight } : { name: model.name, enabled: false };
         });
+        const minimum = Math.max(1, Number((payload.ensemble || {}).minimum_successful_models) || 1);
+        const enabled = changes.filter((change) => change.enabled).length;
+        const error = enabled < minimum
+            ? `At least ${minimum} model${minimum === 1 ? "" : "s"} must stay on live; ${enabled} would. The sandbox can run fewer, but live weights can't be applied like this.`
+            : null;
+        return { changes, error };
+    },
+
+    async applyLive(payload) {
+        const { changes, error } = views.sandbox.liveChanges(payload, views.sandbox.settings);
+        if (error) {
+            toast.show(error, "error", 8000);
+            return;
+        }
         const summary = changes.map((change) => `${change.name}: ${change.enabled ? change.weight : "off"}`).join(", ");
-        await app.action("Apply weights live", `Apply these weights to the live service? ${summary}. The public squad is predicted again. Lasts until restart.`, async () => {
-            for (const change of changes.filter((item) => item.enabled)) {
-                await api.post(`/api/admin/models/${encodeURIComponent(change.name)}`, { enabled: true, weight: change.weight });
-            }
-            for (const change of changes.filter((item) => !item.enabled)) {
-                await api.post(`/api/admin/models/${encodeURIComponent(change.name)}`, { enabled: false });
-            }
-            return changes;
-        }, { okLabel: "Apply live", success: () => "Live model weights updated", rerender: false });
+        await app.action("Apply weights live", `Apply these weights to the live service? ${summary}. The public squad is predicted again. Lasts until restart.`,
+            () => api.post("/api/admin/models", { changes }),
+            { okLabel: "Apply live", success: () => "Live model weights updated", rerender: false });
     },
 };
 
@@ -4986,6 +4995,7 @@ const ADMIN_ENDPOINTS = [
     { method: "POST", path: "/api/admin/predictions/recompute", summary: "Live: predict again now", query: ["gameweek"] },
     { method: "POST", path: "/api/admin/archive/collect", summary: "Live: collect results", query: ["force"] },
     { method: "POST", path: "/api/admin/cache/clear", summary: "Live: clear caches", body: { official: true, fixtures: true, forecasts: true } },
+    { method: "POST", path: "/api/admin/models", summary: "Live: several models' weights / on-off, all or none", body: { changes: [{ name: "model", enabled: true, weight: 1.0 }] } },
     { method: "POST", path: "/api/admin/models/{name}", summary: "Live: model weight / on-off", body: { weight: 1.0, enabled: true } },
     { method: "POST", path: "/api/admin/models/reset", summary: "Live: reset model overrides" },
     { method: "POST", path: "/api/admin/enrichment", summary: "Live: FPL Data enrichment on/off", body: { enabled: true } },

@@ -457,3 +457,25 @@ test('top differentials: projected, under the ownership cutoff, ranked by xP', (
     assert.deepEqual(plain(differentials(null)), []);
     assert.deepEqual(plain(players), before); // the input rows are untouched
 });
+
+test('applying What-if live checks the whole selection before sending anything', () => {
+    const { views } = loadAdmin(async () => response({}));
+    const plain = (value) => JSON.parse(JSON.stringify(value));
+    const payload = { models: [{ name: 'a' }, { name: 'b' }, { name: 'c' }, { name: 'd' }], ensemble: { minimum_successful_models: 3 } };
+
+    const short = views.sandbox.liveChanges(payload, { weights: { a: 1.5, b: 0, c: 2, d: 0 } });
+    assert.match(short.error, /At least 3 models must stay on live/);
+    assert.match(short.error, /2 would/);
+
+    const ok = views.sandbox.liveChanges(payload, { weights: { a: 1.5, b: 0, c: 2, d: 1 } });
+    assert.equal(ok.error, null);
+    assert.deepEqual(plain(ok.changes), [
+        { name: 'a', enabled: true, weight: 1.5 },
+        { name: 'b', enabled: false },
+        { name: 'c', enabled: true, weight: 2 },
+        { name: 'd', enabled: true, weight: 1 },
+    ]);
+    // Without a minimum in the payload, one model on is enough.
+    assert.equal(views.sandbox.liveChanges({ models: payload.models }, { weights: { a: 1, b: 0, c: 0, d: 0 } }).error, null);
+    assert.match(views.sandbox.liveChanges({ models: payload.models }, { weights: { a: 0, b: 0, c: 0, d: 0 } }).error, /At least 1 model/);
+});

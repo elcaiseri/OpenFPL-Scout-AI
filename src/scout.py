@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Lock, RLock
-from typing import Any, Callable, Deque, Dict, FrozenSet, List, Mapping, Optional, Set, Tuple
+from typing import Any, Callable, Deque, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
 import joblib
 import numpy as np
@@ -1554,26 +1554,52 @@ class FPLScout:
         is not positive or a change that leaves fewer enabled models than
         ``minimum_successful_models``.
         """
+        return self.set_model_overrides([{"name": name, "weight": weight, "enabled": enabled}])
+
+    def set_model_overrides(
+        self, changes: Sequence[Mapping[str, Any]]
+    ) -> List[Dict[str, Any]]:
+        """Apply several models' weight and enabled changes as one (until restart).
+
+        Each change is ``{"name", "weight"?, "enabled"?}``. The whole set is
+        checked before anything changes: an unknown model raises KeyError,
+        and a weight that is not positive, a model named twice or a result
+        with fewer enabled models than ``minimum_successful_models`` raise
+        ValueError, leaving every setting as it was. Live forecasts are
+        invalidated once.
+        """
         names = {artifact.name for artifact in self.model_artifacts}
-        if name not in names:
-            raise KeyError(name)
-        if weight is not None:
-            weight = float(weight)
-            if not np.isfinite(weight) or weight <= 0:
-                raise ValueError("A model weight must be a positive number")
-        disabled = set(self.disabled_models)
-        if enabled is True:
-            disabled.discard(name)
-        elif enabled is False:
-            disabled.add(name)
-        if len(names) - len(disabled) < self.minimum_successful_models:
-            raise ValueError(
-                f"At least {self.minimum_successful_models} models must stay "
-                "enabled (inference.minimum_successful_models)"
-            )
-        with self._forecast_lock:
+        seen = set()
+        planned = []
+        for change in changes:
+            name = change.get("name")
+            if name not in names:
+                raise KeyError(name)
+            if name in seen:
+                raise ValueError(f"Model {name!r} is listed more than once")
+            seen.add(name)
+            weight = change.get("weight")
             if weight is not None:
-                self.weight_overrides[name] = weight
+                weight = float(weight)
+                if not np.isfinite(weight) or weight <= 0:
+                    raise ValueError("A model weight must be a positive number")
+            planned.append((name, weight, change.get("enabled")))
+        with self._forecast_lock:
+            weights = dict(self.weight_overrides)
+            disabled = set(self.disabled_models)
+            for name, weight, enabled in planned:
+                if weight is not None:
+                    weights[name] = weight
+                if enabled is True:
+                    disabled.discard(name)
+                elif enabled is False:
+                    disabled.add(name)
+            if len(names) - len(disabled) < self.minimum_successful_models:
+                raise ValueError(
+                    f"At least {self.minimum_successful_models} models must stay "
+                    "enabled (inference.minimum_successful_models)"
+                )
+            self.weight_overrides = weights
             self.disabled_models = disabled
         self.invalidate_live_forecasts()
         return self.model_state()

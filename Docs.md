@@ -212,6 +212,7 @@ page and every route with 404.
 | POST | `/api/admin/predictions/recompute` | Predict an open gameweek again now (409 for a frozen one) |
 | POST | `/api/admin/archive/collect` | Collect official results, optionally skipping the cooldown (`force`) |
 | POST | `/api/admin/cache/clear` | Clear the official response, fixture and live forecast caches |
+| POST | `/api/admin/models` | Apply several models' `weight` and `enabled` changes together, body `{"changes": [{"name", "weight"?, "enabled"?}]}`: all apply or none do (404 for an unknown model, 409 below `minimum_successful_models`), with one re-prediction |
 | POST | `/api/admin/models/{name}` | Set a model's runtime `weight` or `enabled` flag (409 below `minimum_successful_models`) |
 | POST | `/api/admin/models/reset` | Remove every runtime model override |
 | POST | `/api/admin/enrichment` | Turn FPL Data enrichment on or off |

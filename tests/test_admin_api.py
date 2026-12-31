@@ -267,6 +267,54 @@ class AdminApiTests(unittest.TestCase):
         self.assertEqual(result["diff"]["out"], [])
         self.assertFalse(result["inputs"]["approximate"])
 
+    def test_a_model_selection_is_applied_whole_or_not_at_all(self):
+        self.get("/api/admin/predictions?gameweek=3")
+        cached = self.scout._live_forecasts[3]
+        # Two models off would leave one on, below the minimum of two: the
+        # weight change that comes first in the batch must not stay applied.
+        status, _, body = request(
+            "POST",
+            "/api/admin/models",
+            body={"changes": [
+                {"name": "goals", "enabled": True, "weight": 5.0},
+                {"name": "steady", "enabled": False},
+                {"name": "bold", "enabled": False},
+            ]},
+        )
+        self.assertEqual(status, 409, body)
+        self.assertIn("At least 2 models", body["detail"])
+        self.assertEqual(self.scout.weight_overrides, {})
+        self.assertEqual(self.scout.disabled_models, set())
+        self.assertIs(self.scout._live_forecasts[3], cached)
+
+        status, _, body = request(
+            "POST", "/api/admin/models", body={"changes": [{"name": "nope", "enabled": False}]}
+        )
+        self.assertEqual(status, 404, body)
+
+        with patch.object(
+            self.scout, "invalidate_live_forecasts", wraps=self.scout.invalidate_live_forecasts
+        ) as invalidate:
+            status, _, body = request(
+                "POST",
+                "/api/admin/models",
+                body={"changes": [
+                    {"name": "goals", "enabled": True, "weight": 2.5},
+                    {"name": "steady", "enabled": True},
+                    {"name": "bold", "enabled": False},
+                ]},
+            )
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.scout.weight_overrides, {"goals": 2.5})
+        self.assertEqual(self.scout.disabled_models, {"bold"})
+        self.assertEqual(invalidate.call_count, 1)
+        self.assertEqual({row["name"]: row["enabled"] for row in body["models"]}, {"goals": True, "steady": True, "bold": False})
+        events = [event for event in self.scout.forecast_events if event.get("type") == "admin"]
+        self.assertEqual(len(events), 1)  # one audited change for the whole batch
+        self.assertEqual(events[0]["action"], "model-override")
+        self.assertEqual([change["name"] for change in events[0]["changes"]], ["goals", "steady", "bold"])
+        self.assertEqual(request("POST", "/api/admin/models", body={"changes": []})[0], 422)
+
     def test_dashboard_reports_the_weights_used_by_each_run(self):
         self.scout.ensemble_weighting = "model"
         self.scout.set_model_override("goals", weight=0.283799)
