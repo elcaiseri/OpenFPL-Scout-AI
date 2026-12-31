@@ -886,7 +886,8 @@ class DataArchive:
 
         Every row carries today's ownership, so comparing it would rewrite
         every past gameweek several times a day. The saved ownership is
-        therefore that of the last write that changed something else.
+        therefore that of the last write: when something else changed, or on
+        an instance's first capture, as digests are kept in memory.
         """
         compared = frame.drop(
             columns="selected_by_percent_at_capture", errors="ignore"

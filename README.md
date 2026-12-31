@@ -253,7 +253,8 @@ leave `selected_by_percent` empty and record the capture-time value as
 `selected_by_percent_at_capture`; `official_selected` is the point-in-time
 manager count. A change in ownership alone does not rewrite the cumulative
 official history or the `player-stats` files, so there the capture-time value
-dates from the last write that changed something else.
+dates from the file's last write: when something else in it changed, or on the
+first capture after a restart.
 
 Snapshots, predictions, squads, and metadata for a Gameweek are written only
 while that Gameweek is still open (before its deadline). Each file therefore
