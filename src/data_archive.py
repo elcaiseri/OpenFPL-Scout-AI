@@ -99,9 +99,10 @@ class DataArchive:
     archive bucket is temporarily unavailable. Per-gameweek prediction
     artifacts are written only while that gameweek is still open (before its
     deadline), so the archive keeps the last pre-deadline forecast and never
-    changes one that is already being served as frozen. Cumulative official
-    history is refreshed on every capture, and live event files become
-    immutable shortly after Official FPL marks them ``data_checked``.
+    changes one that is already being served as frozen. Match history is
+    written again only when something other than capture-time ownership
+    changed, and live event files become immutable shortly after Official FPL
+    marks them ``data_checked``.
 
     Written for one service instance: a single lock orders forecast writes
     and frozen reads.
@@ -1030,8 +1031,21 @@ class DataArchive:
         path: Path,
         frame: pd.DataFrame,
     ) -> None:
+        """Write match history, unless only its capture-time ownership moved.
+
+        Every row carries today's ownership, so comparing it would rewrite
+        every past gameweek several times a day. The saved ownership is
+        therefore that of the last write: when something else changed, or on
+        an instance's first capture, as digests are kept in memory.
+        """
+        compared = frame.drop(
+            columns="selected_by_percent_at_capture", errors="ignore"
+        ).to_csv(index=False)
+        digest = hashlib.sha256(compared.encode("utf-8")).hexdigest()
+        if self._digests.get(path) == digest:
+            return
         content = frame.to_csv(index=False).encode("utf-8")
-        self._record_write(written, season_root, path, content)
+        self._record_write(written, season_root, path, content, digest)
 
     def _record_write(
         self,
@@ -1039,12 +1053,20 @@ class DataArchive:
         season_root: Path,
         path: Path,
         content: bytes,
+        digest: Optional[str] = None,
     ) -> None:
-        if self._write_bytes(path, content):
+        if self._write_bytes(path, content, digest):
             written.append(str(path.relative_to(season_root)))
 
-    def _write_bytes(self, path: Path, content: bytes) -> bool:
-        digest = hashlib.sha256(content).hexdigest()
+    def _write_bytes(
+        self, path: Path, content: bytes, digest: Optional[str] = None
+    ) -> bool:
+        """Write ``content`` unless ``digest`` matches this path's last write.
+
+        ``digest`` identifies what counts as a change to the file; it covers
+        the whole content unless given.
+        """
+        digest = digest or hashlib.sha256(content).hexdigest()
         with self._lock:
             if self._digests.get(path) == digest:
                 return False

@@ -298,6 +298,49 @@ class DataArchiveTests(unittest.TestCase):
                     )
                     self.assertEqual(frame["official_selected"].tolist(), [120])
 
+    def test_ownership_alone_does_not_rewrite_match_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = DataArchive(Path(directory), enabled=True, clock=fixed_clock())
+            client = FakeOfficialClient()
+            history = client.player_history(3)
+            client.player_history = lambda *args, **kwargs: history
+
+            def capture():
+                return archive.capture_inference(
+                    official_client=client,
+                    prediction_gameweek=3,
+                    official_history=history,
+                    enriched_history=history,
+                    predictions=prediction_frame(),
+                    source="official-fpl+fpl-data",
+                    enrichment={"status": "applied"},
+                    model_versions={},
+                )["files_updated"]
+
+            match_history = {
+                "official/history/before_gw_02.csv",
+                "official/player-stats/gw_01.csv",
+                "enriched/player-stats/gw_01.csv",
+            }
+            self.assertLessEqual(match_history, set(capture()))
+
+            history = history.assign(selected_by_percent=46.0)
+            updated = set(capture())
+            self.assertEqual(match_history & updated, set())
+            # The forecast's own input is still saved exactly as it was used.
+            self.assertIn("enriched/history/before_gw_03.csv", updated)
+
+            # A corrected result is saved, with the ownership of that capture.
+            history = history.assign(total_points=7)
+            self.assertLessEqual(match_history, set(capture()))
+            for relative in match_history:
+                with self.subTest(file=relative):
+                    saved = pd.read_csv(Path(directory) / "2026-2027" / relative)
+                    self.assertEqual(saved["total_points"].tolist(), [7])
+                    self.assertEqual(
+                        saved["selected_by_percent_at_capture"].tolist(), [46.0]
+                    )
+
     def test_enriched_stats_skip_gameweeks_fpl_data_has_not_published(self):
         with tempfile.TemporaryDirectory() as directory:
             archive = DataArchive(Path(directory), enabled=True, clock=fixed_clock())
