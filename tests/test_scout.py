@@ -239,10 +239,15 @@ class ScoutInferenceTests(unittest.TestCase):
                 config["inference"] = inference
                 scout = FPLScout(
                     config,
+                    fixture_provider=self.fixtures,
                     model_loader=lambda path: ConstantModel(8 if path == "three.pkl" else 0),
                 )
-                points, diagnostics = scout._predict_ensemble(pd.DataFrame(index=[0]))
-                np.testing.assert_allclose(points, [expected_points])
+                live = scout.predict_players(player_history(), gameweek=3)
+                sandbox = scout.predict_from_inputs(scout.model_inputs(3))
+                np.testing.assert_allclose(live.expected_points, expected_points)
+                np.testing.assert_allclose(sandbox.expected_points, live.expected_points)
+                diagnostics = live.attrs["inference"]
+                self.assertEqual(scout.effective_weights(), diagnostics["weights"])
                 self.assertEqual(diagnostics["ensemble_method"], "mean")
                 self.assertEqual(diagnostics["ensemble_weighting"], weighting)
 
