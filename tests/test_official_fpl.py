@@ -192,6 +192,30 @@ class OfficialFPLClientTests(unittest.TestCase):
         self.assertEqual(new_player["web_name"], "New Player")
         self.assertTrue(np.isnan(new_player["total_points"]))
 
+    def test_history_names_the_players_whose_requests_failed(self):
+        # The archive saves history again until nobody is missing from it.
+        history = {
+            "history": [
+                {"round": 1, "opponent_team": 1, "was_home": False, "value": 75}
+            ]
+        }
+        session = FakeSession(
+            {
+                "bootstrap-static/": add_player(bootstrap(finished=True)),
+                "element-summary/10/": history,
+                "element-summary/11/": {"detail": "The game is being updated."},
+            }
+        )
+        client = OfficialFPLClient(session=session, max_workers=1)
+
+        incomplete = client.player_history(gameweek=2)
+        session.responses["element-summary/11/"] = history
+        client.clear_cache()
+        complete = client.player_history(gameweek=2)
+
+        self.assertEqual(incomplete.attrs["skipped_players"], [11])
+        self.assertEqual(complete.attrs["skipped_players"], [])
+
     def test_maps_official_double_gameweek_fixtures(self):
         fixtures = [
             {

@@ -1,11 +1,12 @@
 import hashlib
 import json
+import os
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from threading import Barrier, Lock
+from threading import Barrier, Event, Lock
 from unittest.mock import patch
 
 import pandas as pd
@@ -14,6 +15,15 @@ from src.data_archive import DataArchive
 
 # GW1 is final, GW2 is in progress, and GW3 is open until its deadline.
 BEFORE_GW3_DEADLINE = datetime(2026, 8, 27, 12, tzinfo=timezone.utc)
+AFTER_GW3_DEADLINE = datetime(2026, 8, 29, 10, 1, tzinfo=timezone.utc)
+# What a GW3 prediction saves once match history is in the archive.
+FORECAST_FILES = [
+    "enriched/history/before_gw_03.csv",
+    "metadata/gw_03.json",
+    "official/snapshots/gw_03/bootstrap.json",
+    "official/snapshots/gw_03/fixtures.json",
+    "predictions/gw_03.csv",
+]
 
 
 def fixed_clock(moment=BEFORE_GW3_DEADLINE):
@@ -83,24 +93,28 @@ class FakeOfficialClient:
 
 
 class MidSeasonClient(FakeOfficialClient):
-    """GW4 follows, so GW3 is not the season's last deadline."""
+    """Later gameweeks follow, so GW3 is not the season's last deadline."""
 
-    def __init__(self):
+    def __init__(self, last_gameweek=4):
         super().__init__()
+        self.last_gameweek = last_gameweek
         self.ownership = 45.0
         self.finished_gameweeks = [1]
+        # Players whose history requests fail, as the real client reports them.
+        self.skipped_players = []
 
     def finish_gameweek_2(self):
         self.finished_gameweeks = [1, 2]
 
     def bootstrap(self):
         payload = super().bootstrap()
-        payload["events"].append(
-            {
-                "id": 4,
-                "deadline_time": "2026-09-05T10:00:00Z",
-                "finished": False,
-            }
+        payload["events"].extend(
+            {"id": number, "deadline_time": deadline}
+            for number, deadline in (
+                (4, "2026-09-05T10:00:00Z"),
+                (5, "2026-09-12T10:00:00Z"),
+            )
+            if number <= self.last_gameweek
         )
         for event in payload["events"]:
             event["finished"] = event["id"] in self.finished_gameweeks
@@ -110,14 +124,20 @@ class MidSeasonClient(FakeOfficialClient):
 
     def player_history(self, gameweek, selectable_only=True):
         history = super().player_history(gameweek, selectable_only)
-        return pd.concat(
+        result = pd.concat(
             [
-                history.assign(gameweek=number, selected_by_percent=self.ownership)
+                history.assign(
+                    id=player, gameweek=number, selected_by_percent=self.ownership
+                )
                 for number in self.finished_gameweeks
                 if number < gameweek
+                for player in (10, 11)
+                if player not in self.skipped_players
             ],
             ignore_index=True,
         )
+        result.attrs["skipped_players"] = list(self.skipped_players)
+        return result
 
 
 def prediction_frame(gameweek=3):
@@ -722,16 +742,37 @@ class DataArchiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             archive = DataArchive(Path(directory), enabled=True, clock=fixed_clock())
             path = Path(directory) / "stats.csv"
-            with ThreadPoolExecutor(max_workers=8) as pool:
-                list(
-                    pool.map(
-                        lambda number: archive._write_bytes(path, b"%d" % number),
-                        range(200),
-                    )
-                )
+            first_replaced = Event()
+            second_finished = Event()
+            replace = os.replace
 
+            def pause_after_the_first_replace(source, target):
+                replace(source, target)
+                if not first_replaced.is_set():
+                    first_replaced.set()
+                    # Time for the second write to overtake this one, which
+                    # it can only do if nothing makes it wait.
+                    second_finished.wait(timeout=0.5)
+
+            def second_write():
+                first_replaced.wait(timeout=5)
+                archive._write_bytes(path, b"second")
+                second_finished.set()
+
+            with (
+                patch("src.data_archive.os.replace", pause_after_the_first_replace),
+                ThreadPoolExecutor(max_workers=2) as pool,
+            ):
+                writes = [
+                    pool.submit(archive._write_bytes, path, b"first"),
+                    pool.submit(second_write),
+                ]
+            for write in writes:
+                write.result()
+
+            self.assertEqual(path.read_bytes(), b"second")
             self.assertEqual(
-                archive._digests[path], hashlib.sha256(path.read_bytes()).hexdigest()
+                archive._digests[path], hashlib.sha256(b"second").hexdigest()
             )
             self.assertEqual(list(Path(directory).rglob("*.tmp")), [])
 
@@ -740,7 +781,7 @@ class DataArchiveTests(unittest.TestCase):
             client = MidSeasonClient()
             season = Path(directory) / "2026-2027"
             stats = season / "official/player-stats/gw_01.csv"
-            self.capture(self.archive(directory), client, prediction_frame())
+            self.save_settled_history(directory, client)
             saved = json.loads((season / "metadata/gw_03.json").read_text())
             saved_stats = stats.read_bytes()
             client.live_calls.clear()
@@ -752,29 +793,19 @@ class DataArchiveTests(unittest.TestCase):
             later["expected_points"] = 9.5
             result = self.capture(self.archive(directory), client, later)
 
-            self.assertEqual(
-                sorted(result["files_updated"]),
-                [
-                    "enriched/history/before_gw_03.csv",
-                    "metadata/gw_03.json",
-                    "official/snapshots/gw_03/bootstrap.json",
-                    "official/snapshots/gw_03/fixtures.json",
-                    "predictions/gw_03.csv",
-                ],
-            )
+            self.assertEqual(sorted(result["files_updated"]), FORECAST_FILES)
             self.assertEqual(stats.read_bytes(), saved_stats)
             self.assertEqual(client.live_calls, [])
             self.assertNotIn((2, False), client.history_calls)
             metadata = json.loads((season / "metadata/gw_03.json").read_text())
             self.assertEqual(metadata["forecast"]["data"][0][-1], 9.5)
-            # They still describe the history files that are in the archive.
-            for key in ("official_history_before_gameweek", "live_gameweeks", "rows"):
-                self.assertEqual(metadata[key], saved[key])
+            # It still describes the history files that are in the archive.
+            self.assertEqual(metadata["history_archive"], saved["history_archive"])
 
     def test_the_first_capture_after_a_deadline_saves_the_history_again(self):
         with tempfile.TemporaryDirectory() as directory:
             client = MidSeasonClient()
-            moment = [BEFORE_GW3_DEADLINE]
+            moment = [self.settle_live_files(directory, client)()]
             archive = self.archive(directory, clock=lambda: moment[0])
             season = Path(directory) / "2026-2027"
             self.capture(archive, client, prediction_frame())
@@ -848,7 +879,7 @@ class DataArchiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             client = MidSeasonClient()
             first = self.archive(directory).collect_results(client)
-            self.capture(self.archive(directory), client, prediction_frame())
+            self.save_settled_history(directory, client)
             client.live_calls.clear()
 
             again = self.archive(directory).collect_results(client)
@@ -857,14 +888,217 @@ class DataArchiveTests(unittest.TestCase):
             self.assertEqual(again, {"status": "unchanged"})
             self.assertEqual(client.live_calls, [])
 
+    def test_history_without_every_player_is_saved_again(self):
+        # The official client skips players whose requests fail; the archive
+        # must not keep the gap for the rest of the gameweek.
+        cases = (
+            ("both downloads", [11], [11]),
+            ("the forecast's download", [11], []),
+            # It alone asks for players who can no longer be selected.
+            ("the archive's download", [], [11]),
+        )
+        for name, forecast_skips, archive_skips in cases:
+            with (
+                self.subTest(skipped_by=name),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                client = MidSeasonClient()
+                season = Path(directory) / "2026-2027"
+                settled = self.settle_live_files(directory, client)
+                client.skipped_players = forecast_skips
+                history = client.player_history(3)
+                client.skipped_players = archive_skips
+                self.capture(
+                    self.archive(directory, settled),
+                    client,
+                    prediction_frame(),
+                    history=history,
+                )
+                client.skipped_players = []
+
+                self.capture(
+                    self.archive(directory, settled), client, prediction_frame()
+                )
+                again = self.capture(
+                    self.archive(directory, settled), client, prediction_frame()
+                )
+
+                for relative in (
+                    "official/player-stats/gw_01.csv",
+                    "official/history/before_gw_02.csv",
+                    "enriched/player-stats/gw_01.csv",
+                ):
+                    with self.subTest(file=relative):
+                        players = pd.read_csv(season / relative)["id"].tolist()
+                        self.assertEqual(players, [10, 11])
+                self.assertEqual(sorted(again["files_updated"]), FORECAST_FILES)
+
+    def test_enriched_stats_missed_by_a_failed_enrichment_are_saved_later(self):
+        cases = (
+            {"status": "unavailable"},
+            {"status": "stale"},
+            {"status": "applied", "unenriched_gameweeks": [1]},
+        )
+        for enrichment in cases:
+            with (
+                self.subTest(enrichment=enrichment),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                client = MidSeasonClient()
+                settled = self.settle_live_files(directory, client)
+                stats = Path(directory) / "2026-2027/enriched/player-stats/gw_01.csv"
+                self.capture(
+                    self.archive(directory, settled),
+                    client,
+                    prediction_frame(),
+                    enrichment=enrichment,
+                )
+                missed = not stats.exists()
+
+                self.capture(
+                    self.archive(directory, settled), client, prediction_frame()
+                )
+
+                self.assertTrue(missed)
+                self.assertTrue(stats.is_file())
+
+    def test_enrichment_with_nothing_left_to_save_does_not_save_history_again(self):
+        cases = (
+            {"status": "disabled"},
+            {"status": "before-start-gameweek"},
+            {"status": "season-mismatch"},
+            {"status": "no-played-history"},
+            # GW2 is under way; the first request after GW3's deadline saves it.
+            {"status": "applied", "unenriched_gameweeks": [2]},
+        )
+        for enrichment in cases:
+            with (
+                self.subTest(enrichment=enrichment),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                client = MidSeasonClient()
+                settled = self.settle_live_files(directory, client)
+                self.capture(
+                    self.archive(directory, settled),
+                    client,
+                    prediction_frame(),
+                    enrichment=enrichment,
+                )
+
+                again = self.capture(
+                    self.archive(directory, settled),
+                    client,
+                    prediction_frame(),
+                    enrichment=enrichment,
+                )
+
+                self.assertEqual(sorted(again["files_updated"]), FORECAST_FILES)
+
+    def test_live_files_are_refreshed_until_they_settle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            client = MidSeasonClient()
+            points = [3]
+            client.event_live = lambda gameweek: {"points": points[0]}
+            moment = [BEFORE_GW3_DEADLINE]
+            archive = self.archive(directory, clock=lambda: moment[0])
+            self.capture(archive, client, prediction_frame())
+
+            # The first payload predates the final data check.
+            points[0] = 4
+            moment[0] += timedelta(minutes=10)
+            self.capture(archive, client, prediction_frame())
+
+            live = Path(directory) / "2026-2027/official/live/gw_01.json"
+            self.assertEqual(json.loads(live.read_text()), {"points": 4})
+
+    def test_history_waits_for_a_gameweek_that_finishes_after_the_next_deadline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            client = MidSeasonClient(last_gameweek=5)
+            settled = self.settle_live_files(directory, client)
+            self.capture(self.archive(directory, settled), client, prediction_frame())
+            after_deadline = fixed_clock(AFTER_GW3_DEADLINE)
+            history = Path(directory) / "2026-2027/official/history/before_gw_03.csv"
+
+            # GW2 is still being played when GW3's deadline passes.
+            self.capture(
+                self.archive(directory, after_deadline),
+                client,
+                prediction_frame(4),
+                gameweek=4,
+            )
+            unfinished = not history.exists()
+            client.finish_gameweek_2()
+            self.capture(
+                self.archive(directory, after_deadline),
+                client,
+                prediction_frame(4),
+                gameweek=4,
+            )
+
+            self.assertTrue(unfinished)
+            self.assertTrue(history.is_file())
+
+    def test_metadata_describes_the_forecasts_own_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            client = MidSeasonClient()
+            settled = self.settle_live_files(directory, client)
+            self.capture(self.archive(directory, settled), client, prediction_frame())
+            client.finish_gameweek_2()
+
+            self.capture(self.archive(directory, settled), client, prediction_frame())
+
+            metadata = json.loads(
+                (Path(directory) / "2026-2027/metadata/gw_03.json").read_text()
+            )
+            # Made with GW2's results, while the saved history ends at GW1.
+            self.assertEqual(metadata["official_history_before_gameweek"], 3)
+            self.assertEqual(metadata["live_gameweeks"], [1, 2])
+            self.assertEqual(metadata["rows"]["enriched_history"], 4)
+            self.assertEqual(metadata["history_archive"]["before_gameweek"], 2)
+            self.assertEqual(metadata["history_archive"]["rows"], 2)
+            self.assertEqual(metadata["history_archive"]["pending"], [])
+
+    def test_a_deadline_passing_mid_capture_does_not_mark_history_as_saved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            client = MidSeasonClient(last_gameweek=5)
+            settled = self.settle_live_files(directory, client)
+            self.capture(self.archive(directory, settled), client, prediction_frame())
+            client.finish_gameweek_2()
+            moment = [AFTER_GW3_DEADLINE - timedelta(minutes=2)]
+            archive = self.archive(directory, clock=lambda: moment[0])
+            read_metadata = archive._read_metadata
+
+            def read_while_the_deadline_passes(path):
+                moment[0] = AFTER_GW3_DEADLINE
+                return read_metadata(path)
+
+            with patch.object(archive, "_read_metadata", read_while_the_deadline_passes):
+                self.capture(archive, client, prediction_frame(4), gameweek=4)
+            self.capture(archive, client, prediction_frame(4), gameweek=4)
+
+            stats = Path(directory) / "2026-2027/official/player-stats/gw_02.csv"
+            self.assertTrue(stats.is_file())
+
+    def settle_live_files(self, directory, client):
+        """See GW1's data check, and return a clock at which it has settled."""
+        self.archive(directory).collect_results(client)
+        return fixed_clock(BEFORE_GW3_DEADLINE + timedelta(minutes=31))
+
+    def save_settled_history(self, directory, client):
+        settled = self.settle_live_files(directory, client)
+        self.capture(self.archive(directory, settled), client, prediction_frame())
+
     @staticmethod
     def archive(directory, clock=None):
         """An archive as a newly started instance has it."""
         return DataArchive(Path(directory), enabled=True, clock=clock or fixed_clock())
 
     @staticmethod
-    def capture(archive, client, predictions, gameweek=3):
-        history = client.player_history(gameweek)
+    def capture(
+        archive, client, predictions, gameweek=3, *, history=None, enrichment=None
+    ):
+        if history is None:
+            history = client.player_history(gameweek)
         return archive.capture_inference(
             official_client=client,
             prediction_gameweek=gameweek,
@@ -872,7 +1106,7 @@ class DataArchiveTests(unittest.TestCase):
             enriched_history=history,
             predictions=predictions,
             source="official-fpl+fpl-data",
-            enrichment={"status": "applied"},
+            enrichment=enrichment or {"status": "applied"},
             model_versions={},
         )
 

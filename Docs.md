@@ -58,12 +58,12 @@ variables already supplied by the process or deployment environment.
 
 The public `POST /api/scout/sync-results` collects official match results into
 the archive and returns a `status` (`saved`, `unchanged`, `throttled`,
-`disabled`, or `failed`). `unchanged` means the results were already saved
-after the latest deadline. The dashboard starts it after displaying a saved squad; its
-five-minute cooldown limits repeated collection. Public squad and team-rating
-reads do not wait for this collection. Live predictions still archive their
-inputs and forecasts before returning; the first one after a deadline also
-archives the match history.
+`disabled`, or `failed`). `unchanged` means the results saved after the latest
+deadline are already complete. The dashboard starts it after displaying a saved
+squad; its five-minute cooldown limits repeated collection. Public squad and
+team-rating reads do not wait for this collection. Live predictions still
+archive their inputs and forecasts before returning; after a deadline they also
+archive the match history until it is complete.
 
 ## API tags and endpoints
 

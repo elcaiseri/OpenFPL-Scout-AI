@@ -905,7 +905,11 @@ class OfficialFPLClient:
     def player_history(
         self, gameweek: Optional[int] = None, selectable_only: bool = True
     ) -> pd.DataFrame:
-        """Build model-compatible history solely from official FPL responses."""
+        """Build model-compatible history solely from official FPL responses.
+
+        A player whose request fails is left without match rows rather than
+        failing everyone; ``attrs["skipped_players"]`` lists their IDs.
+        """
         bootstrap = self.bootstrap()
         target_gameweek = int(gameweek or self.next_gameweek())
         players = list(bootstrap["elements"])
@@ -927,6 +931,9 @@ class OfficialFPLClient:
             return self._bootstrap_baseline(players, teams)
 
         summaries = self._fetch_player_summaries(players)
+        skipped_players = [
+            int(player["id"]) for player in players if int(player["id"]) not in summaries
+        ]
         rows: List[Dict[str, Any]] = []
         players_with_history = set()
         for player in players:
@@ -941,7 +948,9 @@ class OfficialFPLClient:
             logger.warning(
                 "Official per-player histories are empty; using bootstrap baseline"
             )
-            return self._bootstrap_baseline(players, teams)
+            baseline = self._bootstrap_baseline(players, teams)
+            baseline.attrs["skipped_players"] = skipped_players
+            return baseline
 
         missing_players = [
             player
@@ -956,7 +965,9 @@ class OfficialFPLClient:
             )
             baseline = self._bootstrap_baseline(missing_players, teams)
             rows.extend(baseline.to_dict(orient="records"))
-        return pd.DataFrame(rows)
+        result = pd.DataFrame(rows)
+        result.attrs["skipped_players"] = skipped_players
+        return result
 
     def _fetch_player_summaries(
         self, players: List[Mapping[str, Any]]
