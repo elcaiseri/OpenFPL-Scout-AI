@@ -908,6 +908,11 @@ def _simulate(request: SimulationRequest) -> Dict[str, Any]:
     if disabled >= names:
         raise HTTPException(status_code=422, detail="At least one model must stay on")
     resolved = _resolve_gameweek(scout, request.gameweek)
+    # The live baseline first: refreshing it (after its forecast expired, or
+    # on a first request) records the inputs that run used, so the sandbox
+    # re-runs those exact inputs and a no-op simulation changes nothing.
+    live = _predictions(scout, resolved)
+    live_team = scout.select_optimal_team(live)
     inputs = scout.model_inputs(resolved)
     weights = {name: value for name, value in request.weights.items() if value > 0}
     sandbox = scout.predict_from_inputs(
@@ -923,8 +928,6 @@ def _simulate(request: SimulationRequest) -> Dict[str, Any]:
         locks=request.lock_ids,
         excludes=request.exclude_ids,
     )
-    live = _predictions(scout, resolved)
-    live_team = scout.select_optimal_team(live)
     official = _official_players(scout)
     records = _team_records(team, official)
     for record in records:

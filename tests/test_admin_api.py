@@ -248,6 +248,25 @@ class AdminApiTests(unittest.TestCase):
         self.assertIs(self.scout._live_forecasts[3], cached)
         self.assertEqual(self.scout.weight_overrides, {})
 
+    def test_a_no_op_simulation_compares_like_with_like_after_expiry(self):
+        ticks = [0.0]
+        self.scout.clock = lambda: ticks[0]
+        self.get("/api/admin/predictions?gameweek=3")
+        # The live forecast expires and the official history moves on.
+        ticks[0] += self.scout.prediction_stale_ttl + 1
+        self.fpl.stats_revision = 1
+        self.client.clear_cache()
+
+        status, _, result = request("POST", "/api/admin/simulate", body={"gameweek": 3})
+
+        self.assertEqual(status, 200, result)
+        # Nothing was changed, so the sandbox matches the refreshed live run.
+        self.assertTrue(result["movers"])
+        self.assertEqual({row["delta"] for row in result["movers"]}, {0.0})
+        self.assertEqual(result["diff"]["in"], [])
+        self.assertEqual(result["diff"]["out"], [])
+        self.assertFalse(result["inputs"]["approximate"])
+
     def test_dashboard_reports_the_weights_used_by_each_run(self):
         self.scout.ensemble_weighting = "model"
         self.scout.set_model_override("goals", weight=0.283799)
