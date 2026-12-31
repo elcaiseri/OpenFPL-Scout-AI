@@ -512,6 +512,7 @@ class ReviewTests(unittest.TestCase):
         )
         # P6 missed: P13 came on, P7 wore the armband. 10 starters at 2 + P8 12 + P13 2 + vice 2.
         self.assertEqual(review["captain"]["armband_id"], 7)
+        self.assertEqual((review["captain"]["points"], review["captain"]["armband_points"]), (0.0, 2.0))
         self.assertEqual(review["points"]["computed"], 2 * 9 + 12 + 2 + 2)
         self.assertFalse(review["points"]["matches"])  # the official 24 disagrees
         self.assertEqual(review["captain"]["best_id"], 8)
@@ -532,6 +533,19 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(review["transfers"]["net"], 3.0)  # 7 gained, 4 for the hit
         self.assertEqual(review["transfers"]["since_net"], -14.0)
         self.assertEqual(review["transfers"]["verdict"], "not yet")
+
+    def test_free_hit_transfers_count_only_that_week(self):
+        # The squad reverts after the week, so later points were never his.
+        transfers = [{"element_in": 15, "element_out": 14}]
+        review = my_team.gameweek_review(
+            review_payload(chip="freehit"), self.players, self.actuals, transfers=transfers,
+            since={15: 42.0, 14: 2.0},
+        )
+        summary = review["transfers"]
+        self.assertTrue(summary["free_hit"])
+        self.assertNotIn("since_delta", summary["items"][0])
+        self.assertIsNone(summary["since_net"])
+        self.assertEqual((summary["net"], summary["verdict"]), (-4.0, "not yet"))  # just the hit
 
     def test_negative_scores_keep_their_sign_in_hindsight(self):
         self.actuals[1] = {"points": -2.0, "minutes": 90.0}

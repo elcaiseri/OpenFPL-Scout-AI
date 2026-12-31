@@ -1166,8 +1166,15 @@ def gameweek_review(
     since: Optional[Mapping[int, float]] = None,
     finished: bool = True,
 ) -> Dict[str, Any]:
-    """Captain, bench, lineup and transfers of one gameweek against hindsight."""
+    """Captain, bench, lineup and transfers of one gameweek against hindsight.
+
+    ``since`` holds players' points from this gameweek on, to judge the
+    transfers by. It is ignored for a Free Hit: those players left the squad
+    after the week, so only its own points count.
+    """
     chip = picks_payload.get("active_chip")
+    if chip == "freehit":
+        since = None
     picks = sorted(picks_payload.get("picks", []), key=lambda pick: int(pick.get("position") or 0))
     entry = picks_payload.get("entry_history") or {}
     multiplier = 3 if chip == "3xc" else 2
@@ -1254,7 +1261,9 @@ def gameweek_review(
         items.append(item)
     net = sum(item["delta"] for item in items) - hits
     since_net = (
-        sum(item.get("since_delta", item["delta"]) for item in items) - hits if items else None
+        sum(item.get("since_delta", item["delta"]) for item in items) - hits
+        if items and since is not None
+        else None
     )
     transfer_summary = {
         "items": items,
@@ -1317,6 +1326,7 @@ def gameweek_review(
             "points": points_of(captain) if captain else None,
             "armband_id": armband,
             "armband_name": label(armband),
+            "armband_points": points_of(armband) if armband is not None else None,
             "multiplier": multiplier,
             "best_id": best_captain,
             "best_name": label(best_captain),

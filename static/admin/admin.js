@@ -907,17 +907,23 @@ const ui = {
     },
 
     /* Load a card's content, showing the error (with a retry) if it fails. */
+    /* Fill a card from a request. When a newer fill of the same card starts,
+       an older one no longer counts: its error and its end are ignored, and
+       loaders whose requests can overlap check current() before rendering. */
     async fill(card, loader) {
+        const id = card.fillId = (card.fillId || 0) + 1;
+        const current = () => card.fillId === id;
         card.root.classList.add("loading");
         try {
-            const result = await loader(card.body, card);
+            const result = await loader(card.body, card, current);
             return result;
         } catch (error) {
+            if (!current()) return null;
             clear(card.body);
             card.body.append(ui.errorBox(error, () => ui.fill(card, loader)));
             return null;
         } finally {
-            card.root.classList.remove("loading");
+            if (current()) card.root.classList.remove("loading");
         }
     },
 
@@ -3346,12 +3352,18 @@ views.myteam = {
         clear(chipsCard.body).append(h("p", { class: "muted" }, "Projecting the coming gameweeks… (the first run can take a few seconds)"));
         clear(tickerCard.body).append(h("p", { class: "muted" }, "Loading fixtures and projections…"));
         tickerCard.root.classList.add("loading");
+        // Changing the horizon or the squad starts another request: only the
+        // newest one may fill the cards.
+        const id = session.outlookId = (session.outlookId || 0) + 1;
+        const current = () => id === session.outlookId;
         await ui.fill(chipsCard, async (target) => {
             const outlook = await api.post(`/api/admin/managers/${session.entryId}/outlook`, body, undefined, { timeoutMs: CONFIG.slowTimeoutMs });
-            if (!session.context.alive()) return;
+            if (!current() || !session.context.alive()) return;
             views.myteam.renderChips(target, outlook);
             views.myteam.renderTicker(tickerCard.body, outlook);
-        }).finally(() => tickerCard.root.classList.remove("loading"));
+        });
+        if (!current()) return;
+        tickerCard.root.classList.remove("loading");
         if (chipsCard.body.querySelector(".status.critical")) clear(tickerCard.body).append(h("p", { class: "empty" }, "The outlook could not be loaded."));
     },
 
@@ -3411,11 +3423,11 @@ views.myteam = {
         const select = h("select", { "aria-label": "Gameweek to review" }, Array.from({ length: latest }, (_, index) => latest - index).map((value) => h("option", { value, selected: value === chosen ? true : null }, `GW${value}`)));
         select.addEventListener("change", () => views.myteam.loadReview(session, Number(select.value)));
         card.actions.append(select);
-        ui.fill(card, async (target) => {
+        ui.fill(card, async (target, _card, current) => {
             const review = await api.get(`/api/admin/managers/${session.entryId}/review`, { gameweek: chosen }, { timeoutMs: CONFIG.slowTimeoutMs });
-            views.myteam.renderReview(target, review);
+            if (current()) views.myteam.renderReview(target, review);
         });
-        ui.fill(session.cards.picks, (target) => views.myteam.picks(target, session.entryId, chosen));
+        ui.fill(session.cards.picks, (target, _card, current) => views.myteam.picks(target, session.entryId, chosen, current));
         if (!gameweek) {
             ui.fill(session.cards.history, (target) => views.myteam.history(target, session.entryId));
             ui.fill(session.cards.transfers, (target) => views.myteam.transferHistory(target, session.entryId));
@@ -3434,7 +3446,7 @@ views.myteam = {
             points.matches === false ? h("span", { class: "small muted", title: "Our sum from live points differs from FPL's (bonus or late corrections)" }, `FPL says ${utils.fmtInt(points.official)}, live points add to ${utils.fmt(points.computed, 0)}`) : null));
         target.append(ui.tiles([
             { label: "Points", value: utils.fmtInt(points.official ?? points.computed), detail: `${points.hits ? `−${points.hits} hits → ${utils.fmtInt(points.net)} · ` : ""}average ${utils.fmtInt(review.average)} · top ${utils.fmtInt(review.highest)}` },
-            { label: "Captain", value: `${captain.armband_name || "–"} ${utils.fmtInt(captain.points)}×${captain.multiplier || 2}`, detail: captain.cost > 0 ? `${captain.best_name} (${utils.fmtInt(captain.best_points)}) would have added ${utils.fmt(captain.cost, 0)}` : "the best choice in hindsight" },
+            { label: "Captain", value: captain.armband_name ? `${captain.armband_name} ${utils.fmtInt(captain.armband_points)}×${captain.multiplier || 2}` : "–", detail: (captain.armband_id !== captain.id ? `${captain.name || "the captain"} did not play · ` : "") + (captain.cost > 0 ? `${captain.best_name} (${utils.fmtInt(captain.best_points)}) would have added ${utils.fmt(captain.cost, 0)}` : "the best choice in hindsight") },
             { label: "Bench", value: utils.fmtInt(review.bench ? review.bench.official ?? review.bench.computed : null), detail: "points left on the bench" },
             { label: "Best XI in hindsight", value: utils.fmt(hindsight.total, 0), detail: utils.isNumber(hindsight.left_on_table) ? `${utils.fmt(hindsight.left_on_table, 0)} more than you scored` : "" },
             moves.count ? { label: "Transfers", value: utils.fmtSigned(moves.since_net ?? moves.net, 0), detail: `${moves.verdict}${moves.hits ? ` after −${moves.hits}` : ""}${utils.isNumber(moves.since_net) ? " (that week and since)" : ""}` } : null,
@@ -3454,8 +3466,8 @@ views.myteam = {
                 { key: "out_name", label: "Out", render: (row) => `${row.out_name} (${utils.fmtInt(row.out_points)})` },
                 { key: "in_name", label: "In", render: (row) => `${row.in_name} (${utils.fmtInt(row.in_points)})` },
                 { key: "delta", label: "That week", num: true, render: (row) => utils.fmtSigned(row.delta, 0) },
-                { key: "since_delta", label: "Since", num: true, render: (row) => utils.fmtSigned(row.since_delta, 0) },
-            ], { footer: false, sort: false }));
+                moves.free_hit ? null : { key: "since_delta", label: "Since", num: true, render: (row) => utils.fmtSigned(row.since_delta, 0) },
+            ].filter(Boolean), { footer: false, sort: false }));
         }
         const forecast = review.forecast || {};
         if (forecast.available) {
@@ -3636,8 +3648,9 @@ views.myteam = {
         ], { sortKey: "pick_position", sortDir: "asc", footer: false, empty: "No players.", onRowClick: (row) => !row.unknown && drawer.open(row.id, row.web_name) }));
     },
 
-    async picks(target, entryId, gameweek) {
+    async picks(target, entryId, gameweek, current = () => true) {
         const response = await api.get(`/api/fpl/managers/${entryId}/gameweeks/${gameweek}/picks`);
+        if (!current()) return;
         const payload = response.data || {};
         const entry = payload.entry_history || {};
         clear(target).append(ui.kv([

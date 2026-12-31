@@ -74,8 +74,30 @@ class _Context:
 
 
 context = _Context()
-# Accuracy for gameweeks whose data official FPL has checked never changes.
-_accuracy_cache: Dict[Any, Dict[str, Any]] = {}
+# Accuracy per checked gameweek, as (result, when to work it out again).
+# Scores read just after official FPL marks a gameweek data_checked can still
+# predate the final ones, so a result is only kept for good once they settle.
+ACCURACY_SETTLE_SECONDS = 30 * 60
+ACCURACY_TTL_SECONDS = 5 * 60
+_accuracy_cache: Dict[Any, Tuple[Dict[str, Any], float]] = {}
+_accuracy_checked_at: Dict[int, float] = {}
+
+
+def _clear_accuracy_cache() -> None:
+    _accuracy_cache.clear()
+    _accuracy_checked_at.clear()
+
+
+def _accuracy_expiry(event: Mapping[str, Any], now: float) -> float:
+    """When a checked gameweek's accuracy should be worked out again.
+
+    Never, once the next gameweek is under way or this server saw the data
+    checked at least ACCURACY_SETTLE_SECONDS ago.
+    """
+    seen = _accuracy_checked_at.setdefault(int(event["id"]), now)
+    if not event.get("is_current") or now - seen >= ACCURACY_SETTLE_SECONDS:
+        return float("inf")
+    return now + ACCURACY_TTL_SECONDS
 
 
 def bind(
@@ -652,8 +674,9 @@ def _accuracy(played_only: bool) -> Dict[str, Any]:
             retrospective.append(gameweek)
             continue
         key = (gameweek, forecast.attrs.get("forecast_captured_at"), played_only)
-        cached = _accuracy_cache.get(key)
-        if cached is None:
+        now = scout.clock()
+        cached, expires = _accuracy_cache.get(key, (None, 0.0))
+        if cached is None or now >= expires:
             live = _live_actuals(scout, gameweek)
             if not live:
                 missing.append(gameweek)
@@ -668,7 +691,7 @@ def _accuracy(played_only: bool) -> Dict[str, Any]:
             cached["finished"] = bool(event.get("finished"))
             cached["data_checked"] = bool(event.get("data_checked"))
             if event.get("data_checked"):
-                _accuracy_cache[key] = cached
+                _accuracy_cache[key] = (cached, _accuracy_expiry(event, now))
         results.append(copy.deepcopy(cached))
     summary = insights.accuracy_summary(results)
     return _json(
@@ -807,6 +830,8 @@ async def admin_collect(force: bool = Query(True)):
 
     def collect() -> Dict[str, Any]:
         result = scout.data_archive.collect_results(scout.official_client, force=force)
+        if force:
+            _clear_accuracy_cache()
         scout.record_admin_event("collect-results", force=force, status=result.get("status"))
         return _json(result)
 
@@ -828,6 +853,7 @@ async def admin_clear_cache(request: CacheClearRequest = Body(default_factory=Ca
             getattr(scout.official_client, "cache_status", None)
         ) else {"entries": None}
         scout.official_client.clear_cache()
+        _clear_accuracy_cache()
         result["official_entries_cleared"] = status.get("entries")
     if request.fixtures:
         result["fixture_entries_cleared"] = scout.clear_fixture_cache()
@@ -1825,7 +1851,8 @@ def _review(entry_id: int, gameweek: Optional[int]) -> Dict[str, Any]:
         if int(transfer.get("event") or 0) == resolved
     ]
     since: Dict[int, float] = {}
-    for transfer in transfers:
+    # A Free Hit's squad reverts after its week, so there is no "since".
+    for transfer in [] if picks_payload.get("active_chip") == "freehit" else transfers:
         for key in ("element_in_id", "element_out_id"):
             player_id = int(transfer.get(key) or 0)
             if not player_id or player_id in since:

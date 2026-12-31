@@ -418,6 +418,47 @@ class AdminApiTests(unittest.TestCase):
         self.assertEqual(data["missing"], [1, 2])
         self.assertEqual(data["retrospective"], [])
 
+    def test_accuracy_follows_corrected_scores_until_they_settle(self):
+        from src import admin
+
+        ticks = [0.0]
+        self.scout.clock = lambda: ticks[0]
+        self.scout.get_official_predictions(3)
+        self.fpl.finish(3)
+        self.fpl.current = 3
+        self.now[0] = self.now[0].replace(day=30)
+        points = [2.0]
+
+        def live(scout, gameweek):
+            return {pid: {"points": points[0], "minutes": 90.0} for pid in range(1, len(self.fpl.elements) + 1)}
+
+        def mean_actual():
+            self.scout.official_client.clear_cache()
+            (week,) = self.get("/api/admin/accuracy")["gameweeks"]
+            self.assertTrue(week["data_checked"])
+            return week["squad"]["actual"]
+
+        with patch.object(admin, "_live_actuals", side_effect=live) as reads:
+            first = mean_actual()
+            points[0] = 3.0  # corrected just after data_checked
+            self.assertEqual(mean_actual(), first)  # briefly reused
+            self.assertEqual(reads.call_count, 1)
+            ticks[0] += admin.ACCURACY_TTL_SECONDS + 1
+            corrected = mean_actual()
+            self.assertGreater(corrected, first)
+            ticks[0] += admin.ACCURACY_SETTLE_SECONDS
+            mean_actual()
+            count = reads.call_count
+            ticks[0] += 10 * admin.ACCURACY_SETTLE_SECONDS
+            mean_actual()
+            self.assertEqual(reads.call_count, count)  # settled: kept
+            # The owner's own refresh always reads the scores again.
+            for path, body in (("/api/admin/cache/clear", {}), ("/api/admin/archive/collect?force=true", None)):
+                points[0] += 1.0
+                self.assertEqual(request("POST", path, body=body)[0], 200)
+                self.assertGreater(mean_actual(), corrected)
+                corrected = mean_actual()
+
     def test_accuracy_leaves_out_forecasts_made_after_the_deadline(self):
         # GW2 closed before anything was archived: recalling it now freezes a
         # forecast made after its deadline, which must not be scored.

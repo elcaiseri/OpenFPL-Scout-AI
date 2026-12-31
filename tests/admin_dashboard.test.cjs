@@ -479,3 +479,133 @@ test('applying What-if live checks the whole selection before sending anything',
     assert.equal(views.sandbox.liveChanges({ models: payload.models }, { weights: { a: 1, b: 0, c: 0, d: 0 } }).error, null);
     assert.match(views.sandbox.liveChanges({ models: payload.models }, { weights: { a: 0, b: 0, c: 0, d: 0 } }).error, /At least 1 model/);
 });
+
+// Just enough of a page for the views to build their elements.
+function fakePage() {
+    class Node {
+        constructor(tag = '#text', text = '') {
+            Object.assign(this, { tag, own: text, children: [], style: {}, dataset: {}, listeners: {}, className: '' });
+            const names = new Set();
+            this.classList = { add: name => names.add(name), remove: name => names.delete(name), contains: name => names.has(name) };
+        }
+        get firstChild() { return this.children[0]; }
+        get textContent() { return this.own + this.children.map(child => child.textContent).join(''); }
+        set textContent(value) { this.children = []; this.own = String(value); }
+        append(...nodes) { this.children.push(...nodes); }
+        removeChild(node) { this.children = this.children.filter(child => child !== node); }
+        setAttribute() {}
+        addEventListener(name, listener) { this.listeners[name] = listener; }
+        querySelector() { return null; }
+    }
+    const document = {
+        createElement: tag => new Node(tag),
+        createTextNode: text => new Node('#text', text),
+        getElementById: () => null, querySelector: () => null, addEventListener() {}
+    };
+    const card = () => ({ root: new Node('section'), body: new Node('div'), actions: new Node('div') });
+    return { globals: { document, Node }, card };
+}
+
+// Requests the test answers itself, in any order.
+function heldRequests() {
+    const held = [];
+    return {
+        held,
+        fetch: (url, init) => new Promise((resolve, reject) => held.push({ url, body: init.body && JSON.parse(init.body), resolve, reject }))
+    };
+}
+const settle = () => new Promise(resolve => setTimeout(resolve, 10));
+
+test('an older outlook answer never replaces the newer one', async () => {
+    const page = fakePage();
+    const { held, fetch } = heldRequests();
+    const admin = loadAdmin(fetch, page.globals);
+    const { myteam } = admin.views;
+    const shown = { chips: [], ticker: [] };
+    myteam.requestBody = () => ({});
+    myteam.renderChips = (target, outlook) => shown.chips.push(outlook.horizon);
+    myteam.renderTicker = (target, outlook) => shown.ticker.push(outlook.horizon);
+    const session = {
+        entryId: 77, horizon: 5, team: { transfers_open: true }, context: { alive: () => true },
+        cards: { chips: page.card(), ticker: page.card() }
+    };
+
+    const five = myteam.loadOutlook(session);
+    session.horizon = 8;
+    const eight = myteam.loadOutlook(session);
+    await settle();
+    assert.deepEqual(held.map(item => item.body.horizon), [5, 8]);
+    held[1].resolve(response({ horizon: 8 }));
+    await eight;
+    held[0].resolve(response({ horizon: 5 }));
+    await five;
+    assert.deepEqual(shown, { chips: [8], ticker: [8] });
+
+    // Nor does an older failure, and the cards stay busy until the newest ends.
+    held.length = 0;
+    const older = myteam.loadOutlook(session);
+    const newer = myteam.loadOutlook(session);
+    await settle();
+    held[0].resolve(response({ detail: 'old failure' }, 422));
+    await older;
+    assert.doesNotMatch(session.cards.chips.body.textContent, /old failure/);
+    assert.ok(session.cards.chips.root.classList.contains('loading'));
+    assert.ok(session.cards.ticker.root.classList.contains('loading'));
+    held[1].resolve(response({ horizon: 8 }));
+    await newer;
+    assert.ok(!session.cards.chips.root.classList.contains('loading'));
+    assert.ok(!session.cards.ticker.root.classList.contains('loading'));
+});
+
+test('switching the reviewed gameweek shows the last one chosen', async () => {
+    const page = fakePage();
+    const { held, fetch } = heldRequests();
+    const admin = loadAdmin(fetch, page.globals);
+    const { myteam } = admin.views;
+    const shown = [];
+    myteam.renderReview = (target, review) => shown.push(review.gameweek);
+    admin.ui.table = () => new page.globals.Node('table');
+    admin.ui.kv = rows => new page.globals.Node('dl', rows[0][1]);
+    const session = {
+        entryId: 77, loaded: {}, managerPromise: Promise.resolve({ data: { current_event: 9 } }),
+        cards: { review: page.card(), picks: page.card() }
+    };
+
+    myteam.loadReview(session, 8);
+    myteam.loadReview(session, 9);
+    await settle();
+    const answer = (gameweek) => held.filter(item => item.url.includes(`gameweek=${gameweek}`) || item.url.includes(`/gameweeks/${gameweek}/`))
+        .forEach(item => item.resolve(response({ gameweek, data: { picks: [] } })));
+    answer(9);
+    await settle();
+    answer(8);
+    await settle();
+    assert.equal(held.length, 4);
+    assert.deepEqual(shown, [9]);
+    assert.match(session.cards.picks.body.textContent, /GW9/);
+    assert.doesNotMatch(session.cards.picks.body.textContent, /GW8/);
+});
+
+test('the review shows the points of whoever wore the armband', () => {
+    const page = fakePage();
+    const admin = loadAdmin(async () => response({}), page.globals);
+    const { Node } = page.globals;
+    let tiles;
+    admin.ui.tiles = items => { tiles = items.filter(Boolean); return new Node('div'); };
+    admin.ui.pitch = () => new Node('div');
+    const columns = [];
+    admin.ui.table = (rows, cols) => { columns.push(cols.map(col => col.key)); return new Node('table'); };
+    const captainTile = captain => {
+        admin.views.myteam.renderReview(new Node('div'), { captain, transfers: { count: 1, free_hit: true, net: 3, since_net: null, verdict: 'paid off', items: [] } });
+        return tiles.find(tile => tile.label === 'Captain');
+    };
+
+    const vice = captainTile({ id: 1, armband_id: 2, name: 'Captain', points: 0, armband_name: 'Vice', armband_points: 8, multiplier: 2, cost: 0 });
+    assert.equal(vice.value, 'Vice 8×2');
+    assert.match(vice.detail, /Captain did not play/);
+    assert.equal(captainTile({ id: 1, armband_id: 1, name: 'Captain', points: 6, armband_name: 'Captain', armband_points: 6, multiplier: 3, cost: 0 }).value, 'Captain 6×3');
+    assert.equal(captainTile({ id: 1, armband_id: null, name: 'Captain', points: 0, armband_name: null, armband_points: null, multiplier: 2, cost: 0 }).value, '–');
+    // A Free Hit is judged on its own week only.
+    assert.doesNotMatch(tiles.find(tile => tile.label === 'Transfers').detail, /since/);
+    assert.ok(columns.every(keys => !keys.includes('since_delta')));
+});
