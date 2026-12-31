@@ -253,6 +253,15 @@ leave `selected_by_percent` empty and record the capture-time value as
 `selected_by_percent_at_capture`; `official_selected` is the point-in-time
 manager count.
 
+Every live prediction of the open Gameweek saves its forecast and the inputs
+behind it: snapshots, `enriched/history`, predictions, and metadata. Match
+history (`official/history`, `official/live`, and both `player-stats` folders)
+hardly changes between deadlines, so it is saved once, by the first request
+after each deadline, and holds the Gameweeks finished by then. Metadata for the
+open Gameweek, which is written last, marks that history as saved; if a save
+fails, the next prediction tries again. The last Gameweek has no later deadline
+to save its results, so while it is open every prediction saves history too.
+
 Snapshots, predictions, squads, and metadata for a Gameweek are written only
 while that Gameweek is still open (before its deadline). Each file therefore
 holds the last pre-deadline forecast, and requests for past, live, or
@@ -279,14 +288,16 @@ recall returns it unchanged. With the archive disabled, closed Gameweeks are
 predicted live (`"frozen": false`). The archive assumes one service instance,
 so a single lock orders forecast writes and frozen reads.
 
-Serving frozen forecasts still archives official results, at most every
+Serving frozen forecasts also saves official results if the open Gameweek has
+no saved history yet and, once the final deadline has passed, at most every
 `data_archive.results_interval_seconds` (300), so the final Gameweek's results
-are collected after its deadline. This runs within the request, because Cloud
-Run throttles CPU between requests. Live files are refreshed
-until 30 minutes after Official FPL marks the Gameweek `data_checked`, then
-kept. Invoke `/api/scout` at least once before each deadline and after each
-Gameweek is finalized (for example with Cloud Scheduler) to guarantee a
-complete season even when the service otherwise receives no traffic.
+are collected. This runs within the request, because Cloud Run throttles CPU
+between requests. Each time history is saved, live files are refreshed until 30
+minutes after Official FPL was first seen to mark the Gameweek `data_checked`,
+then kept; until the next save, the live file of a Gameweek under way holds
+only the points it had. Invoke `/api/scout` at least once before each deadline
+and after the final Gameweek is finalized (for example with Cloud Scheduler) to
+guarantee a complete season even when the service otherwise receives no traffic.
 
 FPL Data imports remain permission-pending and are guarded by explicit
 acknowledgement, validation, provenance recording, and atomic writes:

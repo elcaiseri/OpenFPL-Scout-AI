@@ -7,9 +7,10 @@ import json
 import math
 import os
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from threading import RLock
+from threading import Lock, RLock
 from typing import Any, Callable, Mapping, Optional
 
 import numpy as np
@@ -112,6 +113,9 @@ class DataArchive:
     # fetched just after ``data_checked`` may predate the final data. Live
     # files keep being refreshed for this long after the check is first seen.
     LIVE_SETTLE = timedelta(minutes=30)
+    # Every write to the mounted bucket is a round trip of about 0.2 s, and a
+    # capture can write some 40 files while the prediction request waits.
+    WRITE_WORKERS = 8
 
     def __init__(
         self,
@@ -129,6 +133,8 @@ class DataArchive:
         self.results_interval = timedelta(seconds=float(results_interval_seconds))
         self._lock = RLock()
         self._digests: dict[Path, str] = {}
+        self._write_locks: dict[Path, Lock] = {}
+        self._write_locks_guard = Lock()
         self._squad_digests: dict[Path, str] = {}
         self._results_due_at: Optional[datetime] = None
         self.last_result: dict[str, Any] = {"status": "not-attempted"}
@@ -179,7 +185,12 @@ class DataArchive:
         enrichment: Mapping[str, Any],
         model_versions: Mapping[str, Any],
     ) -> dict[str, Any]:
-        """Persist official inputs, enriched inputs, and model predictions."""
+        """Persist official inputs, enriched inputs, and model predictions.
+
+        The forecast and its inputs are saved every time, as they must be in
+        the archive before the deadline. Match history is saved once per open
+        gameweek (see ``_forecast_with_history``).
+        """
         if not self.enabled:
             return {"status": "disabled"}
 
@@ -208,7 +219,8 @@ class DataArchive:
 
         Serving a frozen forecast skips inference, which is what normally
         collects results. This keeps the training archive complete, including
-        after the final deadline, when every request is served frozen.
+        after the final deadline, when every request is served frozen. Returns
+        "unchanged" when the open gameweek's history is already saved.
         """
         if not self.enabled:
             return {"status": "disabled"}
@@ -221,6 +233,8 @@ class DataArchive:
             bootstrap = official_client.bootstrap()
             season = self._season_name(bootstrap)
             season_root = self.root_path / season
+            if self._forecast_with_history(bootstrap, season_root) is not None:
+                return {"status": "unchanged"}
             written: list[str] = []
             history_cutoff_gameweek, _ = self._capture_official_history(
                 official_client, bootstrap, season_root, written
@@ -266,29 +280,39 @@ class DataArchive:
         enriched_history = training_safe_history(enriched_history)
 
         written: list[str] = []
-        (
-            history_cutoff_gameweek,
-            complete_official_history,
-        ) = self._capture_official_history(
-            official_client, bootstrap, season_root, written, official_history
-        )
-        if enrichment.get("status") == "applied":
-            # A failed or skipped enrichment must not replace enriched files
-            # with official-only rows, nor may gameweeks FPL Data has not
-            # published yet.
-            self._record_gameweek_frames(
-                written,
-                season_root,
-                season_root / "enriched" / "player-stats",
-                enriched_history,
-                skip_gameweeks={
-                    int(gameweek)
-                    for gameweek in enrichment.get("unenriched_gameweeks", [])
-                },
+        saved = self._forecast_with_history(bootstrap, season_root)
+        if saved is not None:
+            # These describe the history files, which stay as they were saved.
+            history_cutoff_gameweek = saved["official_history_before_gameweek"]
+            official_history_rows = saved["rows"]["official_history"]
+            live_gameweeks = saved["live_gameweeks"]
+        else:
+            (
+                history_cutoff_gameweek,
+                complete_official_history,
+            ) = self._capture_official_history(
+                official_client, bootstrap, season_root, written, official_history
             )
-        live_gameweeks = self._archive_live_gameweeks(
-            official_client, bootstrap, season_root, written
-        )
+            official_history_rows = len(complete_official_history)
+            if enrichment.get("status") == "applied":
+                # A failed or skipped enrichment must not replace enriched
+                # files with official-only rows, nor may gameweeks FPL Data
+                # has not published yet.
+                self._record_writes(
+                    written,
+                    season_root,
+                    self._gameweek_files(
+                        season_root / "enriched" / "player-stats",
+                        enriched_history,
+                        skip_gameweeks={
+                            int(gameweek)
+                            for gameweek in enrichment.get("unenriched_gameweeks", [])
+                        },
+                    ),
+                )
+            live_gameweeks = self._archive_live_gameweeks(
+                official_client, bootstrap, season_root, written
+            )
 
         open_gameweek = self._open_gameweek(bootstrap)
         deadline = self._gameweek_deadline(bootstrap, prediction_gameweek)
@@ -332,7 +356,7 @@ class DataArchive:
                 ),
                 "source": source,
                 "rows": {
-                    "official_history": len(complete_official_history),
+                    "official_history": official_history_rows,
                     "enriched_history": len(enriched_history),
                     "predictions": len(predictions),
                 },
@@ -718,6 +742,48 @@ class DataArchive:
             "data": _json_safe(predictions.to_numpy(dtype=object).tolist()),
         }
 
+    def _forecast_with_history(
+        self, bootstrap: Mapping[str, Any], season_root: Path
+    ) -> Optional[dict[str, Any]]:
+        """The open gameweek's archived metadata, if match history is saved.
+
+        Match history hardly changes between deadlines, so it is saved by the
+        first request after each deadline rather than by every prediction. A
+        forecast's metadata is written after everything else, so metadata for
+        the open gameweek proves its history was saved too, whichever instance
+        saved it; a capture that failed leaves none, and the next one tries
+        again.
+
+        Returns None when history must be saved: that metadata is missing or
+        unusable, or no later deadline would save what is still to come (the
+        last gameweek, and after the season).
+        """
+        open_gameweek = self._open_gameweek(bootstrap)
+        if open_gameweek is None:
+            return None
+        deadline = self._gameweek_deadline(bootstrap, open_gameweek)
+        later_deadlines = (
+            _parse_deadline(event.get("deadline_time"))
+            for event in bootstrap.get("events", [])
+        )
+        if deadline is None or not any(
+            later is not None and later > deadline for later in later_deadlines
+        ):
+            return None
+        metadata_path = season_root / "metadata" / f"gw_{open_gameweek:02d}.json"
+        try:
+            with self._lock:
+                metadata = self._read_metadata(metadata_path)
+            described = (
+                metadata["prediction_gameweek"] == open_gameweek
+                and "official_history" in metadata["rows"]
+                and {"official_history_before_gameweek", "live_gameweeks"}
+                <= set(metadata)
+            )
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        return metadata if described else None
+
     def _capture_official_history(
         self,
         official_client: Any,
@@ -750,20 +816,21 @@ class DataArchive:
                 else official_client.player_history(history_cutoff_gameweek)
             )
         history = training_safe_history(history)
-        self._record_frame(
-            written,
-            season_root,
+        history_path = (
             season_root
             / "official"
             / "history"
-            / f"before_gw_{history_cutoff_gameweek:02d}.csv",
-            history,
+            / f"before_gw_{history_cutoff_gameweek:02d}.csv"
         )
-        self._record_gameweek_frames(
+        self._record_writes(
             written,
             season_root,
-            season_root / "official" / "player-stats",
-            history,
+            {
+                history_path: self._csv_bytes(history),
+                **self._gameweek_files(
+                    season_root / "official" / "player-stats", history
+                ),
+            },
         )
         return history_cutoff_gameweek, history
 
@@ -788,20 +855,20 @@ class DataArchive:
         frozen reads take, so a capture that runs past the deadline writes
         nothing and a forecast already served as frozen never changes. The
         metadata, which holds the forecast served once the gameweek closes,
-        is written last in a single atomic replace, so a failure part-way
-        leaves the previous forecast intact. Returns False once the deadline
-        has passed.
+        is written after every other file, in a single atomic replace, so a
+        failure part-way leaves the previous forecast intact. Returns False
+        once the deadline has passed.
         """
         with self._lock:
             if not self._accepts_forecasts(deadline):
                 return False
             metadata = {**metadata, "captured_at_utc": self.clock().isoformat()}
-            for path, content in (
-                *inputs.items(),
-                (predictions_path, predictions_csv),
-                (metadata_path, self._json_bytes(metadata)),
-            ):
-                self._record_write(written, season_root, path, content)
+            self._record_writes(
+                written, season_root, {**inputs, predictions_path: predictions_csv}
+            )
+            self._record_write(
+                written, season_root, metadata_path, self._json_bytes(metadata)
+            )
         return True
 
     def _archive_live_gameweeks(
@@ -852,37 +919,52 @@ class DataArchive:
         seen_at = _parse_deadline(seen.get("data_checked_seen_at_utc"))
         return seen_at is not None and self.clock() >= seen_at + self.LIVE_SETTLE
 
-    def _record_gameweek_frames(
+    def _gameweek_files(
         self,
-        written: list[str],
-        season_root: Path,
         directory: Path,
         frame: pd.DataFrame,
         skip_gameweeks: Optional[set[int]] = None,
-    ) -> None:
+    ) -> dict[Path, bytes]:
+        """One CSV per played gameweek of ``frame``, by its path."""
+        files: dict[Path, bytes] = {}
         if "gameweek" not in frame.columns or frame.empty:
-            return
+            return files
         gameweeks = pd.to_numeric(frame["gameweek"], errors="coerce")
         for gameweek in sorted(int(value) for value in gameweeks.dropna().unique()):
             if gameweek < 1 or gameweek in (skip_gameweeks or set()):
                 continue
-            rows = frame.loc[gameweeks == gameweek].copy()
-            self._record_frame(
-                written,
-                season_root,
-                directory / f"gw_{gameweek:02d}.csv",
-                rows,
+            files[directory / f"gw_{gameweek:02d}.csv"] = self._csv_bytes(
+                frame.loc[gameweeks == gameweek]
             )
+        return files
 
-    def _record_frame(
+    @staticmethod
+    def _csv_bytes(frame: pd.DataFrame) -> bytes:
+        return frame.to_csv(index=False).encode("utf-8")
+
+    def _record_writes(
         self,
         written: list[str],
         season_root: Path,
-        path: Path,
-        frame: pd.DataFrame,
+        files: Mapping[Path, bytes],
     ) -> None:
-        content = frame.to_csv(index=False).encode("utf-8")
-        self._record_write(written, season_root, path, content)
+        """Write files that do not depend on each other at the same time.
+
+        Returns once every write has ended, so files written afterwards can
+        rely on these. Raises the first error, if any write failed.
+        """
+        if not files:
+            return
+        with ThreadPoolExecutor(
+            max_workers=min(self.WRITE_WORKERS, len(files))
+        ) as executor:
+            writes = [
+                (path, executor.submit(self._write_bytes, path, content))
+                for path, content in files.items()
+            ]
+        for path, write in writes:
+            if write.result():
+                written.append(str(path.relative_to(season_root)))
 
     def _record_write(
         self,
@@ -894,9 +976,18 @@ class DataArchive:
         if self._write_bytes(path, content):
             written.append(str(path.relative_to(season_root)))
 
+    def _write_lock(self, path: Path) -> Lock:
+        with self._write_locks_guard:
+            return self._write_locks.setdefault(path, Lock())
+
     def _write_bytes(self, path: Path, content: bytes) -> bool:
+        """Replace a file in one step, unless it already holds ``content``.
+
+        Runs in worker threads while the caller may hold ``_lock``, so it must
+        never take that lock; one lock per file keeps its digest in step.
+        """
         digest = hashlib.sha256(content).hexdigest()
-        with self._lock:
+        with self._write_lock(path):
             if self._digests.get(path) == digest:
                 return False
             path.parent.mkdir(parents=True, exist_ok=True)

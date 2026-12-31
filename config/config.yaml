@@ -114,7 +114,8 @@ data_archive:
   enabled: true
   root_path: "data/archive"
   season: "auto"
-  # Serving frozen forecasts still archives official results this often.
+  # After the final deadline, serving frozen forecasts archives official results
+  # at most this often.
   results_interval_seconds: 300
 
 # Full-data refits on 3-match features (93,937 rows through GW11) from training run

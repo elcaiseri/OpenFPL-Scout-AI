@@ -42,7 +42,7 @@ Metadata (`gameweek`, `frozen`, `refresh_due`, `inference`, `source`, `app_versi
 
 - **Nothing runs outside a request.** Cloud Run only gives CPU during requests, so there are no background tasks. The public `/api/scout` may return a stale forecast with `refresh_due: true`; the page then calls `POST /api/scout/refresh`, and `POST /api/scout/sync-results` after rendering a frozen squad.
 - **One service instance.** The archive orders writes with an in-process lock.
-- **Frozen forecasts never change**, and forecast files are written only before the deadline.
+- **Frozen forecasts never change**, and forecast files are written only before the deadline, by every live prediction. Match history is saved once per open Gameweek, by the first request after a deadline; the open Gameweek's metadata file, always written last, marks it as saved.
 - **Official FPL is authoritative.** Enrichment only fills missing values, only for the configured season (player IDs are reassigned every season), and falls back to official-only on failure. The archive also fails open: neither may break a prediction.
 - **Feature contract.** Models whose `feature_names_in_` differs from `MODEL_FEATURES` in `src/features.py` are rejected at startup, so changing features or their order requires a retrain. `inference.history_window` (3) must match training; the default of 5 in code is not what production uses.
 - **Pinned model libraries.** The `[tool.uv]` constraints and `xgboost-cpu` in `pyproject.toml` match the versions that saved the models. Move them only together with a retrain.

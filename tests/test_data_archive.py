@@ -1,8 +1,11 @@
+import hashlib
 import json
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from threading import Barrier, Lock
 from unittest.mock import patch
 
 import pandas as pd
@@ -76,6 +79,44 @@ class FakeOfficialClient:
                     "selected_by_percent": 45.0,
                 }
             ]
+        )
+
+
+class MidSeasonClient(FakeOfficialClient):
+    """GW4 follows, so GW3 is not the season's last deadline."""
+
+    def __init__(self):
+        super().__init__()
+        self.ownership = 45.0
+        self.finished_gameweeks = [1]
+
+    def finish_gameweek_2(self):
+        self.finished_gameweeks = [1, 2]
+
+    def bootstrap(self):
+        payload = super().bootstrap()
+        payload["events"].append(
+            {
+                "id": 4,
+                "deadline_time": "2026-09-05T10:00:00Z",
+                "finished": False,
+            }
+        )
+        for event in payload["events"]:
+            event["finished"] = event["id"] in self.finished_gameweeks
+            event["data_checked"] = event["finished"]
+        payload["elements"][0]["selected_by_percent"] = self.ownership
+        return payload
+
+    def player_history(self, gameweek, selectable_only=True):
+        history = super().player_history(gameweek, selectable_only)
+        return pd.concat(
+            [
+                history.assign(gameweek=number, selected_by_percent=self.ownership)
+                for number in self.finished_gameweeks
+                if number < gameweek
+            ],
+            ignore_index=True,
         )
 
 
@@ -587,17 +628,251 @@ class DataArchiveTests(unittest.TestCase):
             self.assertTrue(stats.is_file())
             self.assertFalse((Path(directory) / "2026-2027/predictions").exists())
 
+    def test_independent_files_are_written_at_the_same_time(self):
+        # Each write to the mounted bucket is a slow round trip, so a capture
+        # that writes its files one by one holds up the prediction request.
+        cases = {
+            "official history and stats": "official/player-stats",
+            "enriched stats": "enriched/player-stats",
+            "forecast inputs": "official/snapshots/gw_03",
+        }
+        for name, directory_name in cases.items():
+            with (
+                self.subTest(name),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                archive = DataArchive(
+                    Path(directory), enabled=True, clock=fixed_clock()
+                )
+                client = FakeOfficialClient()
+                first = client.player_history(3)
+                history = pd.concat(
+                    [first, first.assign(gameweek=2)], ignore_index=True
+                )
+                client.player_history = lambda *args, **kwargs: history
+                target = Path(directory) / "2026-2027" / directory_name
+                together = Barrier(2)
+                write = archive._write_bytes
+
+                def write_with_another(path, content):
+                    if path.parent == target:
+                        # Breaks unless a second write is running as well.
+                        together.wait(timeout=5)
+                    return write(path, content)
+
+                with patch.object(archive, "_write_bytes", write_with_another):
+                    result = archive.capture_inference(
+                        official_client=client,
+                        prediction_gameweek=3,
+                        official_history=history,
+                        enriched_history=history,
+                        predictions=prediction_frame(),
+                        source="official-fpl+fpl-data",
+                        enrichment={"status": "applied"},
+                        model_versions={},
+                    )
+
+                self.assertEqual(result["status"], "saved")
+                self.assertEqual(len(list(target.iterdir())), 2)
+
+    def test_forecast_metadata_is_written_after_every_other_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = DataArchive(Path(directory), enabled=True, clock=fixed_clock())
+            write = archive._write_bytes
+            finished = []
+            finished_before_metadata = []
+            guard = Lock()
+
+            def record(path, content):
+                if path.parent.name == "metadata":
+                    with guard:
+                        finished_before_metadata.extend(finished)
+                updated = write(path, content)
+                with guard:
+                    finished.append(path)
+                return updated
+
+            with patch.object(archive, "_write_bytes", record):
+                result = self.capture(archive, FakeOfficialClient(), prediction_frame())
+
+            self.assertTrue(result["prediction_archived"])
+            self.assertEqual(finished[-1].parent.name, "metadata")
+            self.assertEqual(finished_before_metadata, finished[:-1])
+            self.assertEqual(
+                {
+                    f"{path.parent.name}/{path.name}"
+                    for path in finished_before_metadata
+                }
+                & {
+                    "gw_03/bootstrap.json",
+                    "gw_03/fixtures.json",
+                    "history/before_gw_03.csv",
+                    "predictions/gw_03.csv",
+                },
+                {
+                    "gw_03/bootstrap.json",
+                    "gw_03/fixtures.json",
+                    "history/before_gw_03.csv",
+                    "predictions/gw_03.csv",
+                },
+            )
+
+    def test_overlapping_writes_to_one_file_keep_its_digest_right(self):
+        # A wrong digest would make a later capture skip a needed write.
+        with tempfile.TemporaryDirectory() as directory:
+            archive = DataArchive(Path(directory), enabled=True, clock=fixed_clock())
+            path = Path(directory) / "stats.csv"
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                list(
+                    pool.map(
+                        lambda number: archive._write_bytes(path, b"%d" % number),
+                        range(200),
+                    )
+                )
+
+            self.assertEqual(
+                archive._digests[path], hashlib.sha256(path.read_bytes()).hexdigest()
+            )
+            self.assertEqual(list(Path(directory).rglob("*.tmp")), [])
+
+    def test_history_is_saved_once_per_gameweek_even_after_a_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            client = MidSeasonClient()
+            season = Path(directory) / "2026-2027"
+            stats = season / "official/player-stats/gw_01.csv"
+            self.capture(self.archive(directory), client, prediction_frame())
+            saved = json.loads((season / "metadata/gw_03.json").read_text())
+            saved_stats = stats.read_bytes()
+            client.live_calls.clear()
+            client.history_calls.clear()
+
+            # A new instance remembers nothing, and ownership has moved on.
+            client.ownership = 51.0
+            later = prediction_frame()
+            later["expected_points"] = 9.5
+            result = self.capture(self.archive(directory), client, later)
+
+            self.assertEqual(
+                sorted(result["files_updated"]),
+                [
+                    "enriched/history/before_gw_03.csv",
+                    "metadata/gw_03.json",
+                    "official/snapshots/gw_03/bootstrap.json",
+                    "official/snapshots/gw_03/fixtures.json",
+                    "predictions/gw_03.csv",
+                ],
+            )
+            self.assertEqual(stats.read_bytes(), saved_stats)
+            self.assertEqual(client.live_calls, [])
+            self.assertNotIn((2, False), client.history_calls)
+            metadata = json.loads((season / "metadata/gw_03.json").read_text())
+            self.assertEqual(metadata["forecast"]["data"][0][-1], 9.5)
+            # They still describe the history files that are in the archive.
+            for key in ("official_history_before_gameweek", "live_gameweeks", "rows"):
+                self.assertEqual(metadata[key], saved[key])
+
+    def test_the_first_capture_after_a_deadline_saves_the_history_again(self):
+        with tempfile.TemporaryDirectory() as directory:
+            client = MidSeasonClient()
+            moment = [BEFORE_GW3_DEADLINE]
+            archive = self.archive(directory, clock=lambda: moment[0])
+            season = Path(directory) / "2026-2027"
+            self.capture(archive, client, prediction_frame())
+            client.finish_gameweek_2()
+            self.capture(archive, client, prediction_frame())
+            before_deadline = (season / "official/player-stats/gw_02.csv").exists()
+
+            moment[0] = datetime(2026, 8, 29, 10, 1, tzinfo=timezone.utc)
+            self.capture(archive, client, prediction_frame(4), gameweek=4)
+
+            self.assertFalse(before_deadline)
+            for relative in (
+                "official/player-stats/gw_02.csv",
+                "enriched/player-stats/gw_02.csv",
+                "official/history/before_gw_03.csv",
+                "official/live/gw_02.checked",
+            ):
+                with self.subTest(file=relative):
+                    self.assertTrue((season / relative).is_file())
+
+    def test_history_that_could_not_be_saved_is_saved_by_the_next_capture(self):
+        with tempfile.TemporaryDirectory() as directory:
+            client = MidSeasonClient()
+            archive = self.archive(directory)
+            stats = Path(directory) / "2026-2027/official/player-stats/gw_01.csv"
+            write = archive._write_bytes
+
+            def stats_write_fails(path, content):
+                if path == stats:
+                    raise OSError("volume unavailable")
+                return write(path, content)
+
+            with patch.object(archive, "_write_bytes", stats_write_fails):
+                failed = self.capture(archive, client, prediction_frame())
+            self.capture(archive, client, prediction_frame())
+
+            self.assertEqual(failed["status"], "failed")
+            self.assertTrue(stats.is_file())
+
+    def test_unreadable_metadata_does_not_stop_the_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            metadata = Path(directory) / "2026-2027/metadata/gw_03.json"
+            metadata.parent.mkdir(parents=True)
+            for content in ("{", "[]", "{}"):
+                with self.subTest(content=content):
+                    metadata.write_text(content, encoding="utf-8")
+
+                    result = self.capture(
+                        self.archive(directory), MidSeasonClient(), prediction_frame()
+                    )
+
+                    self.assertTrue(result.get("prediction_archived"), result)
+                    self.assertIn(
+                        "official/player-stats/gw_01.csv", result["files_updated"]
+                    )
+
+    def test_the_last_gameweek_keeps_saving_history_without_a_later_deadline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            moment = [datetime(2026, 9, 1, 12, tzinfo=timezone.utc)]
+            client = MidSeasonClient()
+            archive = self.archive(directory, clock=lambda: moment[0])
+            self.capture(archive, client, prediction_frame(4), gameweek=4)
+            client.finish_gameweek_2()
+
+            self.capture(archive, client, prediction_frame(4), gameweek=4)
+
+            stats = Path(directory) / "2026-2027/enriched/player-stats/gw_02.csv"
+            self.assertTrue(stats.is_file())
+
+    def test_serving_a_frozen_forecast_does_not_save_the_history_twice(self):
+        with tempfile.TemporaryDirectory() as directory:
+            client = MidSeasonClient()
+            first = self.archive(directory).collect_results(client)
+            self.capture(self.archive(directory), client, prediction_frame())
+            client.live_calls.clear()
+
+            again = self.archive(directory).collect_results(client)
+
+            self.assertEqual(first["status"], "saved")
+            self.assertEqual(again, {"status": "unchanged"})
+            self.assertEqual(client.live_calls, [])
+
     @staticmethod
-    def capture(archive, client, predictions):
-        history = client.player_history(3)
+    def archive(directory, clock=None):
+        """An archive as a newly started instance has it."""
+        return DataArchive(Path(directory), enabled=True, clock=clock or fixed_clock())
+
+    @staticmethod
+    def capture(archive, client, predictions, gameweek=3):
+        history = client.player_history(gameweek)
         return archive.capture_inference(
             official_client=client,
-            prediction_gameweek=3,
+            prediction_gameweek=gameweek,
             official_history=history,
             enriched_history=history,
             predictions=predictions,
-            source="official-fpl",
-            enrichment={"status": "disabled"},
+            source="official-fpl+fpl-data",
+            enrichment={"status": "applied"},
             model_versions={},
         )
 
