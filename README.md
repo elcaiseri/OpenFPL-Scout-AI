@@ -272,6 +272,10 @@ describe the forecast's own input, which can be newer than the saved history.
 The last Gameweek has no later deadline to save its results, so while it is open
 every prediction saves history too.
 
+A cumulative file (`official/history/before_gw_NN.csv`) can be missing if nobody
+uses the service between Gameweek NN's deadline and its last match. No rows are
+lost: they are in the next cumulative file and in `player-stats`.
+
 Snapshots, predictions, squads, and metadata for a Gameweek are written only
 while that Gameweek is still open (before its deadline). Each file therefore
 holds the last pre-deadline forecast, and requests for past, live, or
@@ -296,7 +300,8 @@ the prediction made on that first recall is frozen. Either way
 `forecast_captured_at` is when the frozen forecast was made, and every later
 recall returns it unchanged. With the archive disabled, closed Gameweeks are
 predicted live (`"frozen": false`). The archive assumes one service instance,
-so a single lock orders forecast writes and frozen reads.
+so one lock orders forecast writes and frozen reads, and another lets one
+request at a time save match history.
 
 Serving frozen forecasts also saves official results if the open Gameweek's
 history is not complete yet and, once the final deadline has passed, at most every

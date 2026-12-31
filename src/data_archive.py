@@ -8,6 +8,7 @@ import math
 import os
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from threading import Lock, RLock
@@ -105,8 +106,8 @@ class DataArchive:
     again before the next one, and live event files become immutable shortly
     after Official FPL marks them ``data_checked``.
 
-    Written for one service instance: a single lock orders forecast writes
-    and frozen reads.
+    Written for one service instance: one lock orders forecast writes and
+    frozen reads, and another lets one request at a time save match history.
     """
 
     SCHEMA_VERSION = 2
@@ -138,6 +139,9 @@ class DataArchive:
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.results_interval = timedelta(seconds=float(results_interval_seconds))
         self._lock = RLock()
+        # Held while match history is written and until it is marked complete.
+        # Taken before ``_lock``, never while holding it.
+        self._history_lock = Lock()
         self._digests: dict[Path, str] = {}
         self._write_locks: dict[Path, Lock] = {}
         self._write_locks_guard = Lock()
@@ -244,12 +248,18 @@ class DataArchive:
                 return {"status": "unchanged"}
             written: list[str] = []
             history_cutoff_gameweek = self._history_cutoff(bootstrap)
-            self._capture_official_history(
-                official_client, bootstrap, season_root, written
-            )
-            live_gameweeks, _ = self._archive_live_gameweeks(
-                official_client, bootstrap, season_root, written
-            )
+            history = self._download_official_history(official_client, bootstrap)
+            with self._history_lock:
+                # A prediction may have completed it during the download.
+                if (
+                    self._saved_history(bootstrap, season_root, open_gameweek)
+                    is not None
+                ):
+                    return {"status": "unchanged"}
+                self._write_official_history(bootstrap, season_root, written, history)
+                live_gameweeks, _ = self._archive_live_gameweeks(
+                    official_client, bootstrap, season_root, written
+                )
             result = {
                 "status": "saved",
                 "season": season,
@@ -292,115 +302,130 @@ class DataArchive:
         # pair one gameweek's saved history with another's metadata.
         open_gameweek = self._open_gameweek(bootstrap)
         history_archive = self._saved_history(bootstrap, season_root, open_gameweek)
-        if history_archive is None:
-            saved_history = self._capture_official_history(
-                official_client, bootstrap, season_root, written, official_history
+        downloaded_history = (
+            self._download_official_history(
+                official_client, bootstrap, official_history
             )
-            if enrichment.get("status") == "applied":
-                # A failed or skipped enrichment must not replace enriched
-                # files with official-only rows, nor may gameweeks FPL Data
-                # has not published yet.
-                self._record_writes(
+            if history_archive is None
+            else None
+        )
+        # Another request may save history at the same time. One that skipped
+        # players must not replace complete files, so completeness is checked
+        # again before writing, and nobody else writes until this capture's
+        # metadata has recorded what it saved.
+        with self._history_lock if downloaded_history is not None else nullcontext():
+            if downloaded_history is not None:
+                history_archive = self._saved_history(
+                    bootstrap, season_root, open_gameweek
+                )
+            if history_archive is None:
+                self._write_official_history(
+                    bootstrap, season_root, written, downloaded_history
+                )
+                if enrichment.get("status") == "applied":
+                    # A failed or skipped enrichment must not replace enriched
+                    # files with official-only rows, nor may gameweeks FPL Data
+                    # has not published yet.
+                    self._record_writes(
+                        written,
+                        season_root,
+                        self._gameweek_files(
+                            season_root / "enriched" / "player-stats",
+                            enriched_history,
+                            skip_gameweeks=set(
+                                map(int, enrichment.get("unenriched_gameweeks", []))
+                            ),
+                        ),
+                    )
+                _, settled_gameweeks = self._archive_live_gameweeks(
+                    official_client, bootstrap, season_root, written
+                )
+                history_archive = {
+                    "before_gameweek": self._history_cutoff(bootstrap),
+                    "rows": len(downloaded_history),
+                    "saved_at_utc": self.clock().isoformat(),
+                    "pending": self._history_pending(
+                        bootstrap,
+                        open_gameweek,
+                        settled_gameweeks,
+                        skipped_players={
+                            *official_history.attrs.get("skipped_players", []),
+                            *downloaded_history.attrs.get("skipped_players", []),
+                        },
+                        enrichment=enrichment,
+                    ),
+                }
+                if history_archive["pending"]:
+                    logger.info(
+                        "Match history is not complete yet, so the next prediction "
+                        "saves it again: %s",
+                        "; ".join(history_archive["pending"]),
+                    )
+
+            deadline = self._gameweek_deadline(bootstrap, prediction_gameweek)
+            skipped_reason = None
+            if prediction_gameweek != open_gameweek:
+                skipped_reason = (
+                    "no-open-gameweek"
+                    if open_gameweek is None
+                    else f"gameweek-not-open (open: {open_gameweek})"
+                )
+            else:
+                snapshot_root = season_root / "official" / "snapshots" / gameweek_name
+                enriched_path = (
+                    season_root / "enriched" / "history" / f"before_{gameweek_name}.csv"
+                )
+                predictions_path = season_root / "predictions" / f"{gameweek_name}.csv"
+                predictions_csv = predictions.to_csv(index=False).encode("utf-8")
+                # Staged and committed together once the deadline is re-checked.
+                inputs = {
+                    snapshot_root / "bootstrap.json": self._json_bytes(bootstrap),
+                    snapshot_root / "fixtures.json": self._json_bytes(
+                        official_client.fixtures()
+                    ),
+                    enriched_path: enriched_history.to_csv(index=False).encode("utf-8"),
+                }
+                metadata = {
+                    "archive_schema_version": self.SCHEMA_VERSION,
+                    "predictions_sha256": hashlib.sha256(predictions_csv).hexdigest(),
+                    # The forecast served once the deadline passes. Kept in this
+                    # file so it is replaced in one atomic write with its capture
+                    # time; the predictions CSV is the training record.
+                    "forecast": self._forecast_payload(predictions),
+                    "season": season,
+                    "prediction_gameweek": prediction_gameweek,
+                    "official_history_before_gameweek": self._history_cutoff(bootstrap),
+                    "official_total_players": bootstrap.get("total_players"),
+                    "ownership_note": (
+                        "Played history rows leave selected_by_percent empty; "
+                        "selected_by_percent_at_capture is ownership at capture "
+                        "time and official_selected is the point-in-time count."
+                    ),
+                    "source": source,
+                    "rows": {
+                        "enriched_history": len(enriched_history),
+                        "predictions": len(predictions),
+                    },
+                    "live_gameweeks": self._live_gameweeks(bootstrap),
+                    # The match history files, which can be older than the
+                    # forecast. They are complete once nothing is pending.
+                    "history_archive": history_archive,
+                    "enrichment": enrichment,
+                    "inference": predictions.attrs.get("inference", {}),
+                    "models": model_versions,
+                    "app_version": APP_VERSION,
+                }
+                if not self._commit_forecast(
                     written,
                     season_root,
-                    self._gameweek_files(
-                        season_root / "enriched" / "player-stats",
-                        enriched_history,
-                        skip_gameweeks={
-                            int(gameweek)
-                            for gameweek in enrichment.get("unenriched_gameweeks", [])
-                        },
-                    ),
-                )
-            _, settled_gameweeks = self._archive_live_gameweeks(
-                official_client, bootstrap, season_root, written
-            )
-            history_archive = {
-                "before_gameweek": self._history_cutoff(bootstrap),
-                "rows": len(saved_history),
-                "saved_at_utc": self.clock().isoformat(),
-                "pending": self._history_pending(
-                    bootstrap,
-                    open_gameweek,
-                    settled_gameweeks,
-                    skipped_players={
-                        *official_history.attrs.get("skipped_players", []),
-                        *saved_history.attrs.get("skipped_players", []),
-                    },
-                    enrichment=enrichment,
-                ),
-            }
-            if history_archive["pending"]:
-                logger.info(
-                    "Match history is not complete yet, so the next prediction "
-                    "saves it again: %s",
-                    "; ".join(history_archive["pending"]),
-                )
-
-        deadline = self._gameweek_deadline(bootstrap, prediction_gameweek)
-        skipped_reason = None
-        if prediction_gameweek != open_gameweek:
-            skipped_reason = (
-                "no-open-gameweek"
-                if open_gameweek is None
-                else f"gameweek-not-open (open: {open_gameweek})"
-            )
-        else:
-            snapshot_root = season_root / "official" / "snapshots" / gameweek_name
-            enriched_path = (
-                season_root / "enriched" / "history" / f"before_{gameweek_name}.csv"
-            )
-            predictions_path = season_root / "predictions" / f"{gameweek_name}.csv"
-            predictions_csv = predictions.to_csv(index=False).encode("utf-8")
-            # Staged and committed together once the deadline is re-checked.
-            inputs = {
-                snapshot_root / "bootstrap.json": self._json_bytes(bootstrap),
-                snapshot_root / "fixtures.json": self._json_bytes(
-                    official_client.fixtures()
-                ),
-                enriched_path: enriched_history.to_csv(index=False).encode("utf-8"),
-            }
-            metadata = {
-                "archive_schema_version": self.SCHEMA_VERSION,
-                "predictions_sha256": hashlib.sha256(predictions_csv).hexdigest(),
-                # The forecast served once the deadline passes. Kept in this
-                # file so it is replaced in one atomic write with its capture
-                # time; the predictions CSV is the training record.
-                "forecast": self._forecast_payload(predictions),
-                "season": season,
-                "prediction_gameweek": prediction_gameweek,
-                "official_history_before_gameweek": self._history_cutoff(bootstrap),
-                "official_total_players": bootstrap.get("total_players"),
-                "ownership_note": (
-                    "Played history rows leave selected_by_percent empty; "
-                    "selected_by_percent_at_capture is ownership at capture "
-                    "time and official_selected is the point-in-time count."
-                ),
-                "source": source,
-                "rows": {
-                    "enriched_history": len(enriched_history),
-                    "predictions": len(predictions),
-                },
-                "live_gameweeks": self._live_gameweeks(bootstrap),
-                # The match history files, which can be older than the
-                # forecast. They are complete once nothing is pending.
-                "history_archive": history_archive,
-                "enrichment": enrichment,
-                "inference": predictions.attrs.get("inference", {}),
-                "models": model_versions,
-                "app_version": APP_VERSION,
-            }
-            if not self._commit_forecast(
-                written,
-                season_root,
-                inputs,
-                predictions_path,
-                predictions_csv,
-                season_root / "metadata" / f"{gameweek_name}.json",
-                metadata,
-                deadline,
-            ):
-                skipped_reason = "gameweek-closed"
+                    inputs,
+                    predictions_path,
+                    predictions_csv,
+                    season_root / "metadata" / f"{gameweek_name}.json",
+                    metadata,
+                    deadline,
+                ):
+                    skipped_reason = "gameweek-closed"
 
         prediction_archived = skipped_reason is None
         result = {
@@ -869,17 +894,14 @@ class DataArchive:
             if event.get("finished") or event.get("is_current")
         ]
 
-    def _capture_official_history(
+    def _download_official_history(
         self,
         official_client: Any,
         bootstrap: Mapping[str, Any],
-        season_root: Path,
-        written: list[str],
         fallback_history: Optional[pd.DataFrame] = None,
     ) -> pd.DataFrame:
-        """Archive cumulative official history and per-gameweek player stats."""
+        """Every player's official history of the finished gameweeks."""
         history_cutoff_gameweek = self._history_cutoff(bootstrap)
-
         # Archive removed/unavailable players too. Existing official HTTP cache
         # makes this inexpensive for the selectable players already fetched.
         try:
@@ -892,12 +914,21 @@ class DataArchive:
                 if fallback_history is not None
                 else official_client.player_history(history_cutoff_gameweek)
             )
-        history = training_safe_history(history)
+        return training_safe_history(history)
+
+    def _write_official_history(
+        self,
+        bootstrap: Mapping[str, Any],
+        season_root: Path,
+        written: list[str],
+        history: pd.DataFrame,
+    ) -> None:
+        """Archive cumulative official history and per-gameweek player stats."""
         history_path = (
             season_root
             / "official"
             / "history"
-            / f"before_gw_{history_cutoff_gameweek:02d}.csv"
+            / f"before_gw_{self._history_cutoff(bootstrap):02d}.csv"
         )
         self._record_writes(
             written,
@@ -909,7 +940,6 @@ class DataArchive:
                 ),
             },
         )
-        return history
 
     def _accepts_forecasts(self, deadline: Optional[datetime]) -> bool:
         """Whether a forecast for a gameweek with this deadline may be written."""

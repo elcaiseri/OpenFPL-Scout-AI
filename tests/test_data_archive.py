@@ -3,7 +3,7 @@ import json
 import os
 import tempfile
 import unittest
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Barrier, Event, Lock
@@ -138,6 +138,24 @@ class MidSeasonClient(FakeOfficialClient):
         )
         result.attrs["skipped_players"] = list(self.skipped_players)
         return result
+
+
+class SlowDownloadClient(MidSeasonClient):
+    """Its archive download lasts until the test lets it finish."""
+
+    def __init__(self, skipped_players):
+        super().__init__()
+        self.skipped_players = skipped_players
+        self.downloading = Event()
+        self.finish_download = Event()
+        self.timed_out = False
+
+    def player_history(self, gameweek, selectable_only=True):
+        history = super().player_history(gameweek, selectable_only)
+        if not selectable_only:
+            self.downloading.set()
+            self.timed_out = not self.finish_download.wait(timeout=5)
+        return history
 
 
 def prediction_frame(gameweek=3):
@@ -1078,6 +1096,75 @@ class DataArchiveTests(unittest.TestCase):
 
             stats = Path(directory) / "2026-2027/official/player-stats/gw_02.csv"
             self.assertTrue(stats.is_file())
+
+    def test_an_incomplete_download_never_replaces_complete_history(self):
+        # Results collection and predictions of different gameweeks can overlap.
+        cases = {
+            "results collection": lambda archive, client: (
+                archive.collect_results(client)
+            ),
+            "a later gameweek's prediction": lambda archive, client: (
+                self.capture(archive, client, prediction_frame(4), gameweek=4)
+            ),
+        }
+        for name, save_history in cases.items():
+            with (
+                self.subTest(overlapping=name),
+                tempfile.TemporaryDirectory() as directory,
+                ThreadPoolExecutor(max_workers=1) as pool,
+            ):
+                settled = self.settle_live_files(directory, MidSeasonClient())
+                archive = self.archive(directory, settled)
+                incomplete = SlowDownloadClient(skipped_players=[11])
+                slow_save = pool.submit(save_history, archive, incomplete)
+                self.assertTrue(incomplete.downloading.wait(timeout=5))
+
+                self.capture(archive, MidSeasonClient(), prediction_frame())
+                incomplete.finish_download.set()
+                result = slow_save.result(timeout=5)
+
+                self.assertFalse(incomplete.timed_out)
+                self.assertNotEqual(result["status"], "failed")
+                self.assert_history_is_complete(directory)
+
+    def test_history_is_not_replaced_before_it_is_marked_complete(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            ThreadPoolExecutor(max_workers=1) as pool,
+        ):
+            settled = self.settle_live_files(directory, MidSeasonClient())
+            archive = self.archive(directory, settled)
+            incomplete = SlowDownloadClient(skipped_players=[11])
+            collection = pool.submit(archive.collect_results, incomplete)
+            self.assertTrue(incomplete.downloading.wait(timeout=5))
+            commit = archive._commit_forecast
+
+            def commit_after_the_collection_had_time_to_write(*args):
+                incomplete.finish_download.set()
+                # Times out if the collection has to wait for this capture.
+                wait([collection], timeout=0.5)
+                return commit(*args)
+
+            with patch.object(
+                archive,
+                "_commit_forecast",
+                commit_after_the_collection_had_time_to_write,
+            ):
+                self.capture(archive, MidSeasonClient(), prediction_frame())
+            result = collection.result(timeout=5)
+
+            self.assertEqual(result, {"status": "unchanged"})
+            self.assert_history_is_complete(directory)
+
+    def assert_history_is_complete(self, directory):
+        for relative in (
+            "official/history/before_gw_02.csv",
+            "official/player-stats/gw_01.csv",
+            "enriched/player-stats/gw_01.csv",
+        ):
+            with self.subTest(file=relative):
+                saved = pd.read_csv(Path(directory) / "2026-2027" / relative)
+                self.assertEqual(saved["id"].tolist(), [10, 11])
 
     def settle_live_files(self, directory, client):
         """See GW1's data check, and return a clock at which it has settled."""
