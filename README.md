@@ -240,7 +240,8 @@ The optimizer finds the provably best squad (scipy's integer-programming
 solver) within the budget, positions and three-per-club rule. The starting XI
 comes first: it maximises each gameweek's best XI plus captain after hits, and
 only then uses the money left to improve the bench. Every player a transfer
-or Free Hit brings in goes straight into the XI, unless you locked him. It only leaves out
+brings in goes straight into the XI, unless you locked him; a Free Hit puts at
+most two new players on the bench. It only leaves out
 players that others provably beat (no dearer, no fewer points in any
 gameweek, from enough clubs), so the result stays exact. Official FPL does
 not publish free transfers or selling prices, so both are estimated from

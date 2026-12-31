@@ -31,6 +31,8 @@ MAX_BANKED_TRANSFERS = 5
 HIT_COST = 4.0
 FREE_TRANSFER_CHIPS = {"wildcard", "freehit"}
 MODES = {"transfers", "wildcard", "freehit"}
+# How many of the players a Free Hit buys may sit on its bench.
+FREE_HIT_NEW_BENCHED = 2
 # Chips come twice a season since 2025/26: one of each per half.
 SEASON_HALVES = ((1, 19), (20, 38))
 
@@ -566,13 +568,14 @@ def solve_free_hit(
     banned_ids: Iterable[int] = (),
     bench_tiebreak: bool = True,
 ) -> Tuple[Optional[Dict[str, Any]], int]:
-    """The best Free Hit squad, and how many new players it had to bench.
+    """The best Free Hit squad, and how many new players it could bench.
 
-    A Free Hit is for one gameweek's XI, so the players it buys start and
-    the bench comes from the current squad. Only when no legal squad allows
-    that (both keepers banned, say) may new ones sit out, as few as possible.
+    A Free Hit is for one gameweek's XI, so at most FREE_HIT_NEW_BENCHED of
+    the players it buys sit out and the current squad fills the rest of the
+    bench. The limit rises only when no legal squad fits it (most of the
+    current squad banned, say), and no further than needed.
     """
-    for benched in range(SQUAD_SIZE - STARTERS + 1):
+    for benched in range(FREE_HIT_NEW_BENCHED, SQUAD_SIZE - STARTERS + 1):
         solution = solve_squad(
             players, [gameweek], budget=budget, current_ids=current_ids,
             locked_ids=locked_ids, banned_ids=banned_ids,
@@ -671,8 +674,8 @@ def plan(
     Transfers mode returns one plan per number of transfers, from rolling
     (0) to ``max_transfers``; the best net plan is marked. Every player a
     transfer brings in starts the first gameweek, unless the manager locked
-    him, and so does every player a Free Hit buys where a legal squad allows
-    it (``new_players_start``). Locks and bans bind every plan except the roll, which keeps the
+    him; a Free Hit may bench two of the players it buys
+    (``max_new_benched``). Locks and bans bind every plan except the roll, which keeps the
     squad as it is. Plans are ranked by the XI and captain after hits, and
     on a tie by the bench, then by fewer transfers.
     """
@@ -717,7 +720,7 @@ def plan(
         return described
 
     plans = []
-    new_players_start = mode != "wildcard"
+    max_new_benched = 0 if mode == "transfers" else None
     if mode == "transfers":
         free = SQUAD_SIZE if free_transfers is None else int(free_transfers)
         limit = max_transfers if max_transfers is not None else min(SQUAD_SIZE, free + 2)
@@ -743,10 +746,9 @@ def plan(
             plans.append({"feasible": True, **finish(solution)})
     else:
         if mode == "freehit":
-            solution, benched = solve_free_hit(
+            solution, max_new_benched = solve_free_hit(
                 pool, gameweeks[0], budget=budget, current_ids=current, **constraints
             )
-            new_players_start = benched == 0
         else:
             solution = solve_squad(
                 pool, gameweeks, budget=budget, current_ids=current, **constraints
@@ -778,7 +780,7 @@ def plan(
         "best_index": best,
         "pool_size": int(len(pool)),
         "candidates": int(len(players)),
-        "new_players_start": new_players_start,
+        "max_new_benched": max_new_benched,
         "locked_ids": locked,
         "banned_ids": banned,
     }

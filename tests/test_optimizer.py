@@ -352,30 +352,35 @@ class PlanTests(unittest.TestCase):
                     for move in plan["moves"]:
                         self.assertTrue(move["in"]["starting"])
 
-    def test_a_free_hit_buys_only_players_who_start(self):
+    def test_a_free_hit_benches_at_most_two_new_players(self):
+        most = 0
         for seed in range(12):
             pool = random_pool(seed, counts={1: 4, 2: 10, 3: 10, 4: 6})
             current = cheap_squad(pool)
             for bank in (0.5, 3.0, 15.0):
                 result = optimizer.plan(pool, (11,), mode="freehit", current_ids=current, bank=bank)
                 plan = result["plans"][0]
-                new = set(plan["squad_ids"]) - set(current)
-                self.assertLessEqual(new, set(plan["lineups"][0]["starting_ids"]), (seed, bank))
+                benched = [row for row in plan["squad"] if row["new"] and not row["starting"]]
+                self.assertLessEqual(len(benched), 2, (seed, bank))
+                self.assertEqual(result["max_new_benched"], 2)
                 self.assertGreaterEqual(plan["projected_total"], result["baseline"]["projected_total"])
-                self.assertTrue(result["new_players_start"])
+                most = max(most, len(benched))
+        # The room is there to be used when it helps the bench.
+        self.assertEqual(most, 2)
 
-    def test_a_free_hit_benches_as_few_new_players_as_the_bans_allow(self):
+    def test_a_free_hit_benches_more_new_players_only_when_the_bans_force_it(self):
         pool = random_pool(0, counts={1: 4, 2: 10, 3: 10, 4: 6})
         current = cheap_squad(pool)
-        keepers = pool.loc[pool["id"].isin(current) & (pool["element_type"] == 1), "id"].tolist()
+        kept = pool.loc[pool["id"].isin(current) & (pool["element_type"] == 2), "id"].tolist()[:1]
         result = optimizer.plan(
-            pool, (11,), mode="freehit", current_ids=current, bank=15.0, banned_ids=keepers
+            pool, (11,), mode="freehit", current_ids=current, bank=40.0,
+            banned_ids=[value for value in current if value not in kept],
         )
         plan = result["plans"][0]
-        benched = [player for player in plan["squad"] if player["new"] and not player["starting"]]
-        # Both keepers must be replaced and only one of them can start.
-        self.assertEqual([player["position"] for player in benched], ["GK"])
-        self.assertFalse(result["new_players_start"])
+        benched = [row for row in plan["squad"] if row["new"] and not row["starting"]]
+        # Only one current player may stay, so 14 are new and 11 can start.
+        self.assertEqual(len(benched), 3)
+        self.assertEqual(result["max_new_benched"], 3)
 
     def test_a_transfer_that_only_helps_the_bench_is_not_the_best_plan(self):
         pool, current = bench_upgrade_pool()

@@ -249,9 +249,10 @@ with that total held, spending what is left on the bench (`bench_total`), so
 the bench never costs the XI a point. In `transfers` mode every player brought
 in must also start the first gameweek planned, unless he is locked; a transfer
 count where that is impossible is returned as not `feasible` with the
-`reason`. A `freehit` follows the same rule, so its bench comes from the
-current squad; if no legal squad allows that (both keepers banned, say), it
-benches as few new players as possible and returns `new_players_start: false`.
+`reason`. A `freehit` may bench at most two of the players it buys, and the
+current squad fills the rest of its bench; the limit rises only when no legal
+squad fits it (most of the current squad banned, say). `max_new_benched` is the
+limit used: 0 for `transfers`, null for a `wildcard`.
 A `wildcard` rebuilds the bench too. Each plan reports the XI total after hits (`objective`) and the best
 plan is the one with the highest, ties going to the better bench, then to
 fewer transfers. Before solving, it drops only candidates other candidates dominate (no dearer, no fewer
