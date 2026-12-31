@@ -220,6 +220,16 @@ const utils = {
             timer = setTimeout(() => fn(...args), ms);
         };
     },
+    /* For loaders whose requests can overlap (filters, selects, re-runs):
+       call the returned function as each load starts, and check what it
+       returns after every await. Only the newest load gets true. */
+    latest() {
+        let newest = 0;
+        return () => {
+            const id = ++newest;
+            return () => id === newest;
+        };
+    },
     positionName(value) {
         if (typeof value === "string") {
             const map = { Goalkeeper: "GK", Defender: "DEF", Midfielder: "MID", Forward: "FWD" };
@@ -1169,12 +1179,15 @@ const ui = {
     playerSearch(onPick, placeholder = "Search players…") {
         const input = h("input", { type: "search", placeholder, "aria-label": placeholder, autocomplete: "off" });
         const results = h("div", { class: "chips", style: { marginTop: "6px" } });
+        const start = utils.latest();
         const run = utils.debounce(async () => {
+            const current = start();
             const term = input.value.trim();
             clear(results);
             if (term.length < 2) return;
             try {
                 const data = await api.get("/api/fpl/players", { search: term, limit: 8, order_by: "total_points", descending: true });
+                if (!current()) return;
                 (data.results || []).forEach((player) => {
                     results.append(h("button", {
                         class: "btn small", type: "button",
@@ -1183,7 +1196,7 @@ const ui = {
                 });
                 if (!(data.results || []).length) results.append(h("span", { class: "muted small" }, "No match"));
             } catch (error) {
-                results.append(h("span", { class: "error-text small" }, error.message));
+                if (current()) results.append(h("span", { class: "error-text small" }, error.message));
             }
         }, 250);
         input.addEventListener("input", run);
@@ -3354,8 +3367,8 @@ views.myteam = {
         tickerCard.root.classList.add("loading");
         // Changing the horizon or the squad starts another request: only the
         // newest one may fill the cards.
-        const id = session.outlookId = (session.outlookId || 0) + 1;
-        const current = () => id === session.outlookId;
+        session.startOutlook = session.startOutlook || utils.latest();
+        const current = session.startOutlook();
         await ui.fill(chipsCard, async (target) => {
             const outlook = await api.post(`/api/admin/managers/${session.entryId}/outlook`, body, undefined, { timeoutMs: CONFIG.slowTimeoutMs });
             if (!current() || !session.context.alive()) return;
@@ -3541,7 +3554,9 @@ views.myteam = {
         }
         const output = h("div", { class: "stack", style: { marginTop: "10px" } });
         const select = h("select", { "aria-label": "League" }, all.map((league, index) => h("option", { value: index }, `${league.kind === "h2h" ? "H2H · " : ""}${league.name}${league.entry_rank ? ` (#${utils.fmtInt(league.entry_rank)})` : ""}`)));
+        const start = utils.latest();
         const show = async () => {
+            const current = start();
             const league = all[Number(select.value)];
             clear(output).append(h("span", { class: "muted" }, "Loading…"));
             try {
@@ -3574,9 +3589,10 @@ views.myteam = {
                         clear(cupOutput).append(ui.errorBox(error));
                     }
                 });
+                if (!current()) return;
                 clear(output).append(...blocks, h("div", { class: "row" }, cupButton), cupOutput);
             } catch (error) {
-                clear(output).append(ui.errorBox(error, show));
+                if (current()) clear(output).append(ui.errorBox(error, show));
             }
         };
         select.addEventListener("change", show);
@@ -3770,9 +3786,9 @@ const optimizerView = {
         }
         const label = optimizerView.MODES[optimizerView.mode].label;
         clear(planCard.body).append(h("p", { class: "muted" }, `${label}: projecting the gameweeks and solving… (the first run of a horizon can take a few seconds)`));
-        await ui.fill(planCard, async (target) => {
+        await ui.fill(planCard, async (target, _card, current) => {
             const result = await api.post("/api/admin/optimize", body, undefined, { timeoutMs: CONFIG.slowTimeoutMs });
-            optimizerView.results(target, result);
+            if (current()) optimizerView.results(target, result);
         });
     },
 
@@ -4026,9 +4042,9 @@ views.models = {
             views.models.accuracy(card, context, ensemble);
         });
         clear(card.actions).append(h("label", { class: "check small" }, toggle, "Only players who played"));
-        await ui.fill(card, async (target) => {
+        await ui.fill(card, async (target, _card, current) => {
             const result = await cache.get(`accuracy:${views.models.playedOnly}`, () => api.get("/api/admin/accuracy", { played_only: views.models.playedOnly }, { timeoutMs: CONFIG.slowTimeoutMs }), 120000);
-            if (!context.alive()) return;
+            if (!current() || !context.alive()) return;
             clear(target);
             if (!result.archive_enabled) {
                 target.append(h("p", { class: "empty" }, "The archive is disabled, so no past forecasts can be checked."));
@@ -4249,8 +4265,9 @@ views.sandbox = {
     },
 
     async run(results) {
-        await ui.fill(results, async (target) => {
+        await ui.fill(results, async (target, _card, current) => {
             const result = await api.post("/api/admin/simulate", views.sandbox.request(), undefined, { timeoutMs: CONFIG.slowTimeoutMs });
+            if (!current()) return;
             clear(target);
             const diff = result.diff || {};
             const gain = (diff.projected_total_sandbox || 0) - (diff.projected_total_live || 0);
@@ -4669,10 +4686,13 @@ views.data = {
         clear(target);
         const holder = h("div");
         const pager = h("div", { class: "table-foot" });
+        const start = utils.latest();
         const load = async () => {
+            const current = start();
             holder.classList.add("loading");
             try {
                 const response = await api.get("/api/fpl/players", { ...filters, limit: 50 });
+                if (!current()) return;
                 clear(holder).append(ui.table(response.results || [], [
                     { key: "web_name", label: "Player", render: (row) => h("span", null, row.web_name, h("span", { class: "sub" }, `${row.team_name} · ${utils.positionName(row.element_type)}`)) },
                     { key: "price", label: "£", num: true, digits: 1 },
@@ -4692,9 +4712,9 @@ views.data = {
                         h("button", { class: "btn small", type: "button", disabled: filters.offset === 0 ? true : null, onClick: () => { filters.offset = Math.max(0, filters.offset - 50); load(); } }, "Previous"),
                         h("button", { class: "btn small", type: "button", disabled: filters.offset + 50 >= response.total ? true : null, onClick: () => { filters.offset += 50; load(); } }, "Next")));
             } catch (error) {
-                clear(holder).append(ui.errorBox(error, load));
+                if (current()) clear(holder).append(ui.errorBox(error, load));
             } finally {
-                holder.classList.remove("loading");
+                if (current()) holder.classList.remove("loading");
             }
         };
         const set = (key) => (event) => {
@@ -4797,11 +4817,14 @@ views.data = {
             regions: h("div"),
         };
         const load = async (holder, loader) => {
+            holder.startLoad = holder.startLoad || utils.latest();
+            const current = holder.startLoad();
             clear(holder).append(h("span", { class: "muted small" }, "Loading…"));
             try {
-                clear(holder).append(await loader());
+                const content = await loader();
+                if (current()) clear(holder).append(content);
             } catch (error) {
-                clear(holder).append(ui.errorBox(error));
+                if (current()) clear(holder).append(ui.errorBox(error));
             }
         };
         const listOrJson = (payload) => {
@@ -4961,13 +4984,16 @@ views.health = {
         const output = h("div", { class: "table-wrap tall" });
         const counts = h("div", { class: "chips" });
         let timer = null;
+        const start = utils.latest();
         const load = async () => {
             if (!context.alive()) {
                 clearInterval(timer);
                 return;
             }
+            const current = start();
             try {
                 const response = await api.get("/api/admin/logs", { level: filters.level, q: filters.q, logger: filters.logger, limit: 300 }, { retries: 0 });
+                if (!current()) return;
                 add(clear(counts), Object.entries(response.counts || {}).map(([level, count]) => chip(`${level} ${utils.fmtInt(count)}`)));
                 const rows = response.records || [];
                 clear(output).append(rows.length ? h("table", null,
@@ -4978,7 +5004,7 @@ views.health = {
                         h("td", { class: "small muted" }, `${record.logger} · ${record.location}`),
                         h("td", { class: "mono small" }, record.message, record.exception ? h("pre", { class: "code small muted" }, record.exception) : null))))) : h("p", { class: "empty", style: { padding: "12px" } }, "No matching records."));
             } catch (error) {
-                clear(output).append(ui.errorBox(error, load));
+                if (current()) clear(output).append(ui.errorBox(error, load));
             }
         };
         const level = h("select", { "aria-label": "Level" }, ["DEBUG", "INFO", "WARNING", "ERROR"].map((value) => h("option", { value, selected: value === filters.level ? true : null }, value)));
@@ -5108,6 +5134,7 @@ views.explorer = {
             });
             return { path, query };
         };
+        const start = utils.latest();
         const send = async () => {
             let request;
             let payload;
@@ -5118,12 +5145,15 @@ views.explorer = {
                 toast.show(error.message, "error");
                 return;
             }
+            const current = start();
             clear(output).append(h("span", { class: "muted" }, "Sending…"));
             const started = api.now();
             try {
                 const response = await api.request(request.path, { method: endpoint.method, query: request.query, body: payload, timeoutMs: CONFIG.slowTimeoutMs, retries: 0 });
+                if (!current()) return;
                 clear(output).append(h("div", { class: "row" }, statusBadge("good", `${response.status}`), chip(utils.fmtMs(response.ms)), chip(utils.fmtBytes(response.bytes))), ui.json(response.data));
             } catch (error) {
+                if (!current()) return;
                 add(clear(output), h("div", { class: "row" }, statusBadge("critical", `${error.status || "error"}`), chip(utils.fmtMs(api.now() - started))), h("p", { class: "error-text" }, error.message), error.payload ? ui.json(error.payload) : null);
             }
         };

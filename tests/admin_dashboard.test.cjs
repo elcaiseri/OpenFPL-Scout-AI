@@ -609,3 +609,70 @@ test('the review shows the points of whoever wore the armband', () => {
     assert.doesNotMatch(tiles.find(tile => tile.label === 'Transfers').detail, /since/);
     assert.ok(columns.every(keys => !keys.includes('since_delta')));
 });
+
+test('the optimizer and What-if keep the plan for the latest settings', async () => {
+    const page = fakePage();
+    const { held, fetch } = heldRequests();
+    const admin = loadAdmin(fetch, page.globals);
+    const { optimizerView, views } = admin;
+    const answerInReverse = async (first, second, payload) => {
+        assert.equal(held.length, 2);
+        held[1].resolve(response(payload('new')));
+        await second;
+        held[0].resolve(response(payload('old')));
+        await first;
+        held.length = 0;
+    };
+
+    const plans = [];
+    views.myteam.requestBody = () => ({ overrides: {} });
+    optimizerView.results = (target, result) => plans.push(result.name);
+    const inputs = bank => ({ free: { value: 1 }, bank: { value: bank }, horizon: { value: 3 }, max: { value: 2 } });
+    const planCard = page.card();
+    const session = { entryId: 77 };
+    await answerInReverse(
+        optimizerView.run(session, inputs(1), planCard), optimizerView.run(session, inputs(5), planCard), name => ({ name }));
+    assert.deepEqual(plans, ['new']);
+
+    const totals = [];
+    views.sandbox.request = () => ({});
+    admin.ui.tiles = items => { totals.push(items[0].value); return new page.globals.Node('div'); };
+    admin.ui.table = () => new page.globals.Node('table');
+    admin.ui.pitch = () => new page.globals.Node('div');
+    const results = page.card();
+    const total = { new: 60, old: 50 };
+    await answerInReverse(
+        views.sandbox.run(results), views.sandbox.run(results), name => ({ diff: { projected_total_sandbox: total[name] } }));
+    assert.deepEqual(totals, ['60.00']);
+});
+
+test('utils.latest tells only the newest call to go on', () => {
+    const { utils } = loadAdmin(async () => response({}));
+    const start = utils.latest();
+    const first = start();
+    assert.ok(first());
+    const second = start();
+    assert.ok(!first());
+    assert.ok(second());
+    assert.ok(utils.latest()()(), 'separate loaders do not affect each other');
+    assert.ok(second());
+});
+
+test('a slow player search never replaces a newer one', async () => {
+    const page = fakePage();
+    const { held, fetch } = heldRequests();
+    const admin = loadAdmin(fetch, page.globals);
+    admin.utils.debounce = fn => fn;
+    const box = admin.ui.playerSearch(() => {});
+    const [input, results] = box.children;
+    const type = value => { input.value = value; input.listeners.input(); };
+    type('sa');
+    type('salah');
+    await settle();
+    held[1].resolve(response({ results: [{ web_name: 'Salah' }] }));
+    await settle();
+    held[0].resolve(response({ results: [{ web_name: 'Saka' }] }));
+    await settle();
+    assert.match(results.textContent, /Salah/);
+    assert.doesNotMatch(results.textContent, /Saka/);
+});
