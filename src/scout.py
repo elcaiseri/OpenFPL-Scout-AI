@@ -25,6 +25,7 @@ from src.features import (
     normalize_fpl_columns,
     prepare_recent_player_features,
 )
+from src.budget_squad import Candidate, select_budget_squad
 from src.data_archive import DataArchive
 from src.fpl_data_inference import FPLDataHistoryProvider
 from src.logger import get_logger
@@ -277,6 +278,13 @@ class FPLScout:
         )
         if self.max_players_per_team < 1:
             raise ValueError("inference.max_players_per_team must be at least 1")
+        # None keeps the budget-free benchmark squad. Set
+        # inference.squad_budget_millions (FPL managers get 100.0) to select
+        # the best squad a manager can actually buy.
+        raw_budget = inference_config.get("squad_budget_millions")
+        self.squad_budget = None if raw_budget is None else float(raw_budget)
+        if self.squad_budget is not None and self.squad_budget <= 0:
+            raise ValueError("inference.squad_budget_millions must be positive")
 
         fpl_data_config = self.config.get("fpl_data_inference", {})
         configured_fpl_data_enabled = bool(fpl_data_config.get("enabled", False))
@@ -711,7 +719,9 @@ class FPLScout:
             match_points * players["availability_factor"].to_numpy()
         )
 
-        output_columns = self._output_columns("fixture_count", "availability_factor")
+        output_columns = self._output_columns(
+            "fixture_count", "availability_factor", "now_cost"
+        )
         for column in output_columns:
             if column not in players.columns:
                 players[column] = np.nan
@@ -1213,8 +1223,16 @@ class FPLScout:
         ]
         return players[columns]
 
-    def select_optimal_team(self, predictions: pd.DataFrame) -> pd.DataFrame:
-        """Select the highest-ranked 15-player positional squad."""
+    def select_optimal_team(
+        self, predictions: pd.DataFrame, budget: Optional[float] = None
+    ) -> pd.DataFrame:
+        """Select the highest-ranked 15-player positional squad.
+
+        Without a budget this is the budget-free benchmark squad. Pass
+        ``budget`` (or set ``inference.squad_budget_millions``) to select
+        instead the highest-projected squad that fits that budget in
+        millions -- the squad a manager can actually buy.
+        """
         required_columns = {"element_type", "web_name", "expected_points"}
         missing = sorted(required_columns.difference(predictions.columns))
         if missing:
@@ -1227,11 +1245,19 @@ class FPLScout:
         strategy = predictions.attrs.get("inference", {}).get("strategy")
         # Players with zero availability (injured, suspended, left the league)
         # are never selected; the cold start also requires availability data.
-        team = self._select_budget_free_squad(
-            unique_predictions,
-            strategy=strategy or "model-ensemble",
-            require_available=strategy == "ownership-cold-start",
-        )
+        effective_budget = self.squad_budget if budget is None else budget
+        if effective_budget is None:
+            team = self._select_budget_free_squad(
+                unique_predictions,
+                strategy=strategy or "model-ensemble",
+                require_available=strategy == "ownership-cold-start",
+            )
+        else:
+            team = self._select_budget_squad(
+                unique_predictions,
+                budget=float(effective_budget),
+                require_available=strategy == "ownership-cold-start",
+            )
         team["role"] = ""
         team.loc[0, "role"] = "captain"
         team.loc[1, "role"] = "vice"
@@ -1244,6 +1270,84 @@ class FPLScout:
             team.loc[1, "web_name"],
             team.loc[1, "expected_points"],
             team["expected_points"].sum(),
+        )
+        return team
+
+    def _select_budget_squad(
+        self,
+        predictions: pd.DataFrame,
+        budget: float,
+        require_available: bool = False,
+    ) -> pd.DataFrame:
+        """Build the best squad that fits ``budget`` millions.
+
+        Prices come from ``now_cost`` (or ``price``). Official FPL reports
+        prices in tenths of a million (55 means 5.5); the normalized frames
+        in this project already carry millions, so a column whose values
+        are all above any real FPL price is read as tenths.
+        """
+        price_column = next(
+            (name for name in ("now_cost", "price") if name in predictions.columns),
+            None,
+        )
+        if price_column is None or "team_name" not in predictions.columns:
+            raise ValueError(
+                "Budget squad selection needs player prices "
+                "(now_cost or price) and team_name"
+            )
+        candidates = predictions.copy()
+        candidates["_position"] = pd.to_numeric(
+            candidates["element_type"], errors="coerce"
+        )
+        candidates["_score"] = pd.to_numeric(
+            candidates["expected_points"], errors="coerce"
+        )
+        candidates["_price"] = pd.to_numeric(
+            candidates[price_column], errors="coerce"
+        )
+        if candidates["_price"].max() > 25:
+            candidates["_price"] = candidates["_price"] / 10.0
+        eligible = (
+            candidates["_position"].isin(self.TEAM_SELECTION)
+            & candidates["_score"].notna()
+            & candidates["_price"].gt(0)
+            & candidates["team_name"].notna()
+        )
+        if "availability_factor" in candidates.columns:
+            availability = pd.to_numeric(
+                candidates["availability_factor"], errors="coerce"
+            ).fillna(0.0 if require_available else 1.0)
+            eligible &= availability.gt(0)
+        candidates = candidates.loc[eligible].copy()
+        pool = [
+            Candidate(
+                index=int(index),
+                position=int(row["_position"]),
+                club=str(row["team_name"]),
+                points=float(row["_score"]),
+                price=float(row["_price"]),
+            )
+            for index, row in candidates.iterrows()
+        ]
+        chosen = select_budget_squad(
+            pool,
+            self.TEAM_SELECTION,
+            max_per_club=self.max_players_per_team,
+            budget=budget,
+        )
+        team = (
+            candidates.loc[[player.index for player in chosen]]
+            .drop(columns=["_position", "_score", "_price"], errors="ignore")
+            .sort_values("expected_points", ascending=False)
+            .reset_index(drop=True)
+        )
+        logger.info(
+            "Selected budget squad: %.1f of %.1f spent, %d clubs, "
+            "maximum %d players per club",
+            sum(player.price for player in chosen),
+            budget,
+            team["team_name"].nunique(),
+            int(team["team_name"].value_counts().max()),
         )
         return team
 

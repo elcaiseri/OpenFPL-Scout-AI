@@ -272,6 +272,8 @@ class ScoutInferenceTests(unittest.TestCase):
             "expected_points",
             "fixture_count",
             "availability_factor",
+            # Carried so budget squad selection can price the fifteen.
+            "now_cost",
         ]
         self.assertEqual(list(first.columns), expected_columns)
         self.assertEqual(self.fixture_calls, 1)

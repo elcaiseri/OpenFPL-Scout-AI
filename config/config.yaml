@@ -67,6 +67,9 @@ inference:
   fixture_cache_ttl_seconds: 300
   clip_min: 0.0
   max_players_per_team: 3
+  # Squad budget in millions. Leave unset for the budget-free benchmark
+  # squad; set 100.0 to select the best squad an FPL manager can buy.
+  # squad_budget_millions: 100.0
   # An open gameweek's live prediction is reused for this long (0 disables),
   # unless official availability (injuries, suspensions) changes sooner.
   prediction_cache_ttl_seconds: 300
