@@ -3763,6 +3763,12 @@ const optimizerView = {
         });
     },
 
+    /* Whether an incoming player is in the first gameweek's XI. */
+    roleChip(player, result) {
+        const gameweek = (result.gameweeks || [])[0];
+        return player.starting ? chip(`starts GW${gameweek}`, "lime") : chip(`bench GW${gameweek}`);
+    },
+
     gameweekLabel(result) {
         const gameweeks = result.gameweeks || [];
         return gameweeks.length > 1 ? `GW${gameweeks[0]}–${gameweeks[gameweeks.length - 1]}` : `GW${gameweeks[0]}`;
@@ -3779,9 +3785,9 @@ const optimizerView = {
                 { key: "transfers", label: "Transfers", num: true, render: (row) => h("span", null, row.transfers === 0 ? "0 (roll)" : `${row.transfers}`, row.index === result.best_index ? " " : null, row.index === result.best_index ? chip("best", "lime") : null) },
                 { key: "hits", label: "Hits", num: true, render: (row) => (row.feasible ? (row.hits ? `${row.hits} (−${utils.fmt(row.hit_cost, 0)})` : "0") : "–") },
                 { key: "projected_total", label: "Projected", num: true, digits: 2 },
-                { key: "net_total", label: "After hits", num: true, digits: 2 },
+                { key: "net_total", label: "After hits", num: true, digits: 2, title: `What the optimizer maximises: each gameweek's starting XI + captain, after hits. The bench only breaks ties. Every player a transfer brings in starts in GW${(result.gameweeks || [])[0]}, unless you locked him.` },
                 { key: "net_gain", label: "Net gain", num: true, render: (row) => (row.feasible ? utils.fmtSigned(row.net_gain, 2) : row.reason) },
-                { key: "objective", label: "Score", num: true, digits: 2, title: `What the optimizer maximises: XI + captain + ${utils.fmtPct(result.bench_weight ?? 0.1)} of the bench, after hits. The best plan is the highest score.` },
+                { key: "bench_total", label: "Bench", num: true, digits: 2, title: "Projected points left on the bench: not in the total, only used to break ties" },
                 { key: "bank_after", label: "Bank after", num: true, digits: 1 },
             ], { footer: false, sort: false, onRowClick: (row) => row.feasible && optimizerView.plan(holder, result, result.plans[row.index]) });
             target.append(table);
@@ -3797,12 +3803,12 @@ const optimizerView = {
         const names = Object.fromEntries((plan.squad || []).map((player) => [player.id, player.web_name]));
         const label = optimizerView.gameweekLabel(result);
         const heading = result.mode === "transfers"
-            ? `Showing the ${plan.transfers === 0 ? "roll (no transfer)" : `${plan.transfers}-transfer`} plan${plan.index === result.best_index || result.plans[result.best_index] === plan ? ", the best (highest score)" : ""}`
+            ? `Showing the ${plan.transfers === 0 ? "roll (no transfer)" : `${plan.transfers}-transfer`} plan${plan.index === result.best_index || result.plans[result.best_index] === plan ? ", the best (strongest XI after hits)" : ""}`
             : `${optimizerView.MODES[result.mode].label} squad for ${label}`;
         holder.append(h("h3", { style: { margin: "12px 0 0", fontSize: "15px" } }, heading));
         holder.append(ui.tiles([
             { label: `Projected, ${label}`, value: utils.fmt(plan.projected_total, 1), detail: `current squad ${utils.fmt(baseline.projected_total, 1)}` },
-            { label: "Net gain", value: utils.fmtSigned(plan.net_gain, 2), detail: `${plan.hits ? `after ${plan.hits} hit${plan.hits > 1 ? "s" : ""} (−${utils.fmt(plan.hit_cost, 0)})` : "no hits"}${utils.isNumber(plan.objective_gain) ? ` · score ${utils.fmtSigned(plan.objective_gain, 2)} with the bench` : ""}` },
+            { label: "Net gain", value: utils.fmtSigned(plan.net_gain, 2), detail: `${plan.hits ? `after ${plan.hits} hit${plan.hits > 1 ? "s" : ""} (−${utils.fmt(plan.hit_cost, 0)})` : "no hits"}${utils.isNumber(plan.bench_total) && utils.isNumber(baseline.bench_total) ? ` · bench ${utils.fmtSigned(plan.bench_total - baseline.bench_total, 2)}` : ""}` },
             { label: result.mode === "transfers" ? "Transfers" : "Players changed", value: `${plan.transfers}`, detail: result.mode === "transfers" ? `${result.free_transfers ?? "unlimited"} free` : "free with the chip" },
             { label: "Bank after", value: `£${utils.fmt(plan.bank_after, 1)}m`, detail: `budget £${utils.fmt(result.budget, 1)}m` },
         ]));
@@ -3815,6 +3821,7 @@ const optimizerView = {
                     h("div", { class: "row" },
                         h("strong", null, `${move.out.web_name} → ${move.in.web_name}`),
                         chip(move.in.position),
+                        optimizerView.roleChip(move.in, result),
                         chip(`${utils.fmtSigned(move.gain, 2)} pts`, move.gain >= 0 ? "lime" : ""),
                         chip(`sell £${utils.fmt(move.out.cost, 1)}m · buy £${utils.fmt(move.in.cost, 1)}m`),
                         h("span", { class: "spacer" }),

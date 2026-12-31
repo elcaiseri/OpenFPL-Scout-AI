@@ -35,9 +35,10 @@ def random_pool(seed, counts=None, clubs=9, gameweeks=(11,)):
     return pd.DataFrame(rows)
 
 
-def objective(squad, gameweeks, bench_weight=0.1):
-    """Best XI plus captain per gameweek, plus a little for the bench."""
-    total = 0.0
+def objective(squad, gameweeks):
+    """(XI + captain, bench) summed over the gameweeks: the order the
+    optimizer ranks squads in, the XI first and the bench only on a tie."""
+    playing = bench = 0.0
     for gameweek in gameweeks:
         records = [
             {"element_type": int(position), "expected_points": float(points)}
@@ -45,8 +46,33 @@ def objective(squad, gameweeks, bench_weight=0.1):
         ]
         lineup, starting = best_lineup(records)
         captain = max(player["expected_points"] for player in lineup)
-        total += starting + captain + bench_weight * (float(squad[gameweek].sum()) - starting)
-    return total
+        playing += starting + captain
+        bench += float(squad[gameweek].sum()) - starting
+    return round(playing, 6), round(bench, 6)
+
+
+def bench_upgrade_pool():
+    """A squad where one free transfer can add 0.5 to the XI, or 6.9 to the
+    bench (a defender who would not start): a tenth of the bench is worth
+    more than the XI gain, so a bench-weighted score buys the defender."""
+    rows = []
+
+    def add(player_id, position, points, cost=4.0):
+        rows.append({
+            "id": player_id, "web_name": f"P{player_id}", "team_name": f"Club {player_id}",
+            "element_type": position, "price": cost, "cost": cost, "buyable": True, 11: points,
+        })
+
+    add(1, 1, 5.0), add(2, 1, 1.0)
+    for player_id in (3, 4, 5, 6):
+        add(player_id, 2, 7.0)
+    add(7, 2, 0.0)  # the bench defender
+    for player_id in (8, 9, 10, 11, 12):
+        add(player_id, 3, 8.0)
+    add(13, 4, 5.0), add(14, 4, 4.9), add(15, 4, 4.9)
+    add(16, 4, 5.5, cost=4.5)  # would start: +0.5 to the XI
+    add(17, 2, 6.9, cost=4.5)  # would sit on the bench behind four 7s
+    return pd.DataFrame(rows), list(range(1, 16))
 
 
 def cheap_squad(pool, max_per_club=3):
@@ -180,6 +206,44 @@ class SolverTests(unittest.TestCase):
                 fast = optimizer.solve_squad(pruned, gameweeks, budget=100.0, **kwargs)
                 self.assertIsNotNone(full)
                 self.assertAlmostEqual(fast["objective"], full["objective"], places=4, msg=(seed, kwargs))
+                self.assertAlmostEqual(fast["bench_total"], full["bench_total"], places=4, msg=(seed, kwargs))
+
+    def test_the_xi_comes_first_and_the_bench_only_breaks_ties(self):
+        pool, current = bench_upgrade_pool()
+        budget = float(pool.loc[pool["id"].isin(current), "cost"].sum()) + 0.5
+        result = optimizer.solve_squad(
+            pool, (11,), budget=budget, current_ids=current, transfers_exact=1, free_transfers=1,
+        )
+        self.assertIn(16, result["squad_ids"])
+        self.assertNotIn(17, result["squad_ids"])
+        self.assertAlmostEqual(result["objective"], result["projected_total"])
+        # Of the swaps that add 0.5 to the XI, the one that also helps the
+        # bench (selling a 4.9 bench forward, not the 5.0 starter) wins.
+        self.assertIn(13, result["squad_ids"])
+        self.assertEqual(len({14, 15} & set(result["squad_ids"])), 1)
+        self.assertAlmostEqual(result["bench_total"], 1.0 + 0.0 + 4.9 + 5.0)
+
+    def test_new_players_must_start_the_first_gameweek_unless_locked(self):
+        pool, current = bench_upgrade_pool()
+        budget = float(pool.loc[pool["id"].isin(current), "cost"].sum()) + 0.5
+        pool.loc[pool["id"] == 16, "buyable"] = False
+        kwargs = dict(budget=budget, current_ids=current, transfers_exact=1, free_transfers=1)
+        # The only buy left is a defender who would sit on the bench: left
+        # free, the solver benches him; made to start him, he plays ahead of
+        # a 7-point defender, which costs the XI 0.1, so this plan scores
+        # below rolling the transfer and is never the best.
+        free = optimizer.solve_squad(pool, (11,), **kwargs)
+        self.assertNotIn(17, free["lineups"][0]["starting_ids"])
+        starts = optimizer.solve_squad(pool, (11,), new_players_start=True, **kwargs)
+        self.assertIn(17, starts["lineups"][0]["starting_ids"])
+        self.assertAlmostEqual(starts["objective"], free["objective"] - 0.1)
+        result = optimizer.plan(pool, (11,), mode="transfers", current_ids=current, bank=0.5,
+                                free_transfers=1, max_transfers=1)
+        self.assertEqual(result["plans"][result["best_index"]]["transfers"], 0)
+        # A locked player is the manager's own call, so he may be benched.
+        locked = optimizer.solve_squad(pool, (11,), new_players_start=True, locked_ids=[17], **kwargs)
+        self.assertNotIn(17, locked["lineups"][0]["starting_ids"])
+        self.assertAlmostEqual(locked["objective"], free["objective"])
 
     def test_no_legal_squad_returns_none(self):
         pool = random_pool(6, clubs=3)  # three clubs cannot hold 15 players at 3 each
@@ -260,14 +324,45 @@ class PlanTests(unittest.TestCase):
         feasible = [plan for plan in result["plans"] if plan["feasible"]]
         for plan in feasible:
             bench = sum(item["bench_points"] for item in plan["lineups"])
-            self.assertAlmostEqual(
-                plan["objective"],
-                plan["projected_total"] + result["bench_weight"] * bench - plan["hit_cost"],
-                places=2,
-            )
+            self.assertAlmostEqual(plan["objective"], plan["projected_total"] - plan["hit_cost"], places=2)
+            self.assertAlmostEqual(plan["bench_total"], bench, places=2)
         best = result["plans"][result["best_index"]]
-        self.assertEqual(best["objective"], max(plan["objective"] for plan in feasible))
+        self.assertEqual(
+            (best["objective"], best["bench_total"]),
+            max((plan["objective"], plan["bench_total"]) for plan in feasible),
+        )
         self.assertEqual(result["baseline"]["objective_gain"], 0.0)
+
+    def test_every_player_a_transfer_brings_in_starts(self):
+        gameweeks = (11, 12, 13)
+        for seed in range(12):
+            pool = random_pool(seed, counts={1: 4, 2: 10, 3: 10, 4: 6}, gameweeks=gameweeks)
+            current = cheap_squad(pool)
+            for bank in (0.5, 3.0):
+                result = optimizer.plan(
+                    pool, gameweeks, mode="transfers", current_ids=current,
+                    bank=bank, free_transfers=2, max_transfers=3,
+                )
+                for plan in result["plans"]:
+                    if not plan["feasible"]:
+                        self.assertRegex(plan["reason"], "No legal squad|every new player starts")
+                        continue
+                    new = set(plan["squad_ids"]) - set(current)
+                    self.assertLessEqual(new, set(plan["lineups"][0]["starting_ids"]), (seed, bank, plan["transfers"]))
+                    for move in plan["moves"]:
+                        self.assertTrue(move["in"]["starting"])
+
+    def test_a_transfer_that_only_helps_the_bench_is_not_the_best_plan(self):
+        pool, current = bench_upgrade_pool()
+        result = optimizer.plan(
+            pool, (11,), mode="transfers", current_ids=current, bank=0.5,
+            free_transfers=1, max_transfers=1,
+        )
+        best = result["plans"][result["best_index"]]
+        self.assertEqual(best["transfers"], 1)
+        self.assertIn(16, best["squad_ids"])
+        self.assertNotIn(17, best["squad_ids"])
+        self.assertAlmostEqual(best["net_gain"], 0.5)
 
     def test_unknown_mode_and_incomplete_squad_are_rejected(self):
         with self.assertRaises(ValueError):

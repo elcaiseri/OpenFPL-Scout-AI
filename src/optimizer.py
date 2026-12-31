@@ -303,8 +303,9 @@ def candidate_pool(
     position in the squad and at most ``full_clubs`` clubs are full, so a
     dominator outside the squad from a club with room remains. Swapping him
     in keeps every constraint (same position, no higher cost, same transfer
-    count, as neither is owned) and loses no points in any gameweek, so the
-    squad stays optimal. Each swap moves strictly up the dominance order, so
+    count, as neither is owned, and he starts wherever *p* did) and loses no
+    points in any gameweek, for the XI or the bench, so the squad stays
+    optimal. Each swap moves strictly up the dominance order, so
     repeating it ends in an optimal squad drawn from the kept players.
     """
     current = {int(value) for value in current_ids}
@@ -349,14 +350,23 @@ def solve_squad(
     current_ids: Iterable[int] = (),
     transfers_exact: Optional[int] = None,
     free_transfers: Optional[int] = None,
-    bench_weight: float = 0.1,
     hit_cost: float = HIT_COST,
     max_per_club: int = 3,
     time_limit: float = 20.0,
     locked_ids: Iterable[int] = (),
     banned_ids: Iterable[int] = (),
+    new_players_start: bool = False,
+    bench_tiebreak: bool = True,
 ) -> Optional[Dict[str, Any]]:
     """Find the squad with the highest projected points over ``gameweeks``.
+
+    The starting XI comes first: the solver maximises each gameweek's best
+    XI plus captain, minus hits (the solution's ``objective``). With
+    ``bench_tiebreak`` it then solves again holding that total, for the
+    most bench points the money the XI leaves can buy, so the bench never
+    costs the XI a point. With ``new_players_start`` every player brought
+    in (other than a locked one) must start the first gameweek: transfers
+    are for the team that plays, not the bench.
 
     ``players`` needs ``id``, ``element_type`` (1–4), ``team_name``,
     ``cost`` (selling price for current players, price otherwise),
@@ -391,14 +401,18 @@ def solve_squad(
     hits_var = n + 2 * horizon * n
     size = hits_var + (1 if transfers_mode else 0)
 
-    objective = np.zeros(size)
+    # Minimised by milp, so points are negative. ``playing`` is the XI plus
+    # captain after hits; ``bench`` the points of the players not starting.
+    playing = np.zeros(size)
+    bench = np.zeros(size)
     for g in range(horizon):
         for i in range(n):
-            objective[x(i)] -= bench_weight * points[i, g]
-            objective[s(i, g)] -= (1.0 - bench_weight) * points[i, g]
-            objective[c(i, g)] -= points[i, g]
+            playing[s(i, g)] -= points[i, g]
+            playing[c(i, g)] -= points[i, g]
+            bench[x(i)] -= points[i, g]
+            bench[s(i, g)] += points[i, g]
     if transfers_mode:
-        objective[hits_var] = hit_cost
+        playing[hits_var] = hit_cost
 
     rows: List[int] = []
     cols: List[int] = []
@@ -445,13 +459,17 @@ def solve_squad(
         free = SQUAD_SIZE if free_transfers is None else int(free_transfers)
         # hits >= transfers - free
         add([(hits_var, 1.0)] + [(col, -1.0) for col, _ in incoming], -free, np.inf)
+    locked = set(int(value) for value in locked_ids)
+    banned = set(int(value) for value in banned_ids)
+    if new_players_start and horizon:
+        for i in range(n):
+            if not in_current[i] and int(ids[i]) not in locked:
+                add(((s(i, 0), 1.0), (x(i), -1.0)), 0, np.inf)
 
     matrix = coo_matrix((values, (rows, cols)), shape=(len(lower), size)).tocsr()
     lower_bounds = np.zeros(size)
     upper_bounds = np.ones(size)
     buyable = players["buyable"].astype(bool).to_numpy()
-    locked = set(int(value) for value in locked_ids)
-    banned = set(int(value) for value in banned_ids)
     for i in range(n):
         if not in_current[i] and not buyable[i]:
             upper_bounds[x(i)] = 0
@@ -465,15 +483,34 @@ def solve_squad(
         return None
     if transfers_mode:
         upper_bounds[hits_var] = SQUAD_SIZE
+    bounds = Bounds(lower_bounds, upper_bounds)
+    integrality = np.ones(size)
     result = milp(
-        objective,
+        playing,
         constraints=LinearConstraint(matrix, lower, upper),
-        integrality=np.ones(size),
-        bounds=Bounds(lower_bounds, upper_bounds),
+        integrality=integrality,
+        bounds=bounds,
         options={"time_limit": time_limit},
     )
     if result.x is None:
         return None
+    optimal = bool(result.status == 0)
+    if bench_tiebreak and optimal and np.any(bench):
+        # Hold the XI total (a hair of slack for floating point) and spend
+        # what is left on the bench.
+        held = float(playing @ np.round(result.x)) + 1e-6
+        second = milp(
+            bench,
+            constraints=[
+                LinearConstraint(matrix, lower, upper),
+                LinearConstraint(playing.reshape(1, -1), -np.inf, held),
+            ],
+            integrality=integrality,
+            bounds=bounds,
+            options={"time_limit": time_limit},
+        )
+        if second.x is not None and float(playing @ np.round(second.x)) <= held + 1e-6:
+            result = second
     solution = np.round(result.x).astype(int)
     chosen = [i for i in range(n) if solution[x(i)] == 1]
     lineups = []
@@ -497,21 +534,22 @@ def solve_squad(
     transfers_made = int(sum(1 for i in chosen if not in_current[i]))
     hits = int(solution[hits_var]) if transfers_mode else 0
     spent = float(costs[chosen].sum())
-    playing = sum(item["points"] for item in lineups)
-    bench = sum(item["bench_points"] for item in lineups)
+    playing_total = sum(item["points"] for item in lineups)
+    bench_total = sum(item["bench_points"] for item in lineups)
     return {
         "squad_ids": [int(ids[i]) for i in chosen],
         "lineups": lineups,
-        "projected_total": round(playing, 2),
-        # What the solver maximises: each gameweek's XI and captain, a
-        # fraction of the bench, minus hits. Plans are ranked by it.
-        "objective": round(playing + bench_weight * bench - hits * hit_cost, 3),
+        "projected_total": round(playing_total, 2),
+        # What the solver maximises: each gameweek's XI and captain, minus
+        # hits. Plans are ranked by it; the bench only breaks ties.
+        "objective": round(playing_total - hits * hit_cost, 3),
+        "bench_total": round(bench_total, 2),
         "transfers": transfers_made,
         "hits": hits,
         "hit_cost": round(hits * hit_cost, 1),
         "spent": round(spent, 1),
         "bank_after": round(budget - spent, 1),
-        "optimal": bool(result.status == 0),
+        "optimal": optimal,
     }
 
 
@@ -593,7 +631,6 @@ def plan(
     bank: float,
     free_transfers: Optional[int] = None,
     max_transfers: Optional[int] = None,
-    bench_weight: float = 0.1,
     locked_ids: Iterable[int] = (),
     banned_ids: Iterable[int] = (),
 ) -> Dict[str, Any]:
@@ -602,8 +639,11 @@ def plan(
     ``players`` carries ``cost`` (selling price for current players), and
     ``budget`` is the bank plus the current squad's selling value.
     Transfers mode returns one plan per number of transfers, from rolling
-    (0) to ``max_transfers``; the best net plan is marked. Locks and bans
-    bind every plan except the roll, which keeps the squad as it is.
+    (0) to ``max_transfers``; the best net plan is marked. Every player a
+    transfer brings in starts the first gameweek, unless the manager locked
+    him. Locks and bans bind every plan except the roll, which keeps the
+    squad as it is. Plans are ranked by the XI and captain after hits, and
+    on a tie by the bench, then by fewer transfers.
     """
     if mode not in MODES:
         raise ValueError(f"Unknown mode {mode!r}")
@@ -627,7 +667,7 @@ def plan(
 
     baseline = solve_squad(
         pool, gameweeks, budget=budget, current_ids=current, transfers_exact=0,
-        free_transfers=free_transfers, bench_weight=bench_weight,
+        free_transfers=free_transfers,
     )
     if baseline is None:
         raise ValueError("The current squad could not be evaluated")
@@ -652,16 +692,26 @@ def plan(
         for count in range(0, int(limit) + 1):
             solution = baseline if count == 0 else solve_squad(
                 pool, gameweeks, budget=budget, current_ids=current,
-                transfers_exact=count, free_transfers=free, bench_weight=bench_weight,
+                transfers_exact=count, free_transfers=free, new_players_start=True,
                 **constraints,
             )
             if solution is None:
-                plans.append({"transfers": count, "feasible": False, "reason": blocked})
+                reason = blocked
+                if solve_squad(
+                    pool, gameweeks, budget=budget, current_ids=current,
+                    transfers_exact=count, free_transfers=free, bench_tiebreak=False,
+                    **constraints,
+                ) is not None:
+                    reason = (
+                        f"No plan with {count} transfer{'s' if count != 1 else ''} "
+                        "where every new player starts"
+                    )
+                plans.append({"transfers": count, "feasible": False, "reason": reason})
                 continue
             plans.append({"feasible": True, **finish(solution)})
     else:
         solution = solve_squad(
-            pool, gameweeks, budget=budget, current_ids=current, bench_weight=bench_weight,
+            pool, gameweeks, budget=budget, current_ids=current,
             **constraints,
         )
         if solution is None:
@@ -669,11 +719,16 @@ def plan(
         plans.append({"feasible": True, **finish(solution)})
 
     feasible = [index for index, item in enumerate(plans) if item.get("feasible")]
-    # Ranked by the solver's own objective, so the plan marked best is the
-    # one the optimisation itself prefers (ties keep fewer transfers).
+    # Ranked by the solver's own objective, the XI and captain after hits,
+    # so the plan marked best is the one the optimisation itself prefers;
+    # ties go to the better bench, then to fewer transfers.
     best = max(
         feasible,
-        key=lambda index: (round(plans[index]["objective"], 6), -plans[index]["transfers"]),
+        key=lambda index: (
+            round(plans[index]["objective"], 6),
+            round(plans[index]["bench_total"], 6),
+            -plans[index]["transfers"],
+        ),
     )
     return {
         "mode": mode,
@@ -686,7 +741,7 @@ def plan(
         "best_index": best,
         "pool_size": int(len(pool)),
         "candidates": int(len(players)),
-        "bench_weight": bench_weight,
+        "new_players_start": mode == "transfers",
         "locked_ids": locked,
         "banned_ids": banned,
     }

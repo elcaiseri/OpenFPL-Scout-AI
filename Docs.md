@@ -223,11 +223,16 @@ page and every route with 404.
 | POST | `/api/admin/managers/{entry_id}/outlook` | For the next `horizon` gameweeks (1–8, default 5): the squad's fixtures, difficulty and projected points, and what Bench Boost, Triple Captain and Free Hit would add each week, with the best available week |
 | GET | `/api/admin/managers/{entry_id}/review` | A played `gameweek` (default the latest): points, captain against the best captain in hindsight, bench, the best XI in hindsight, transfers that week and since (with hits), and the archived forecast against actual points. 502 when FPL's live scores can't be read, rather than scoring every player as zero |
 
-The optimizer maximises each gameweek's best legal XI plus captain (plus a
-tenth of the bench) within the budget, the positional quotas and three per
-club, using scipy's mixed-integer solver; each plan reports that objective
-(`objective`) and the best plan is the one with the highest. Before solving,
-it drops only candidates other candidates dominate (no dearer, no fewer
+The optimizer builds the starting XI first: it maximises each gameweek's best
+legal XI plus captain, after hits, within the budget, the positional quotas
+and three per club, using scipy's mixed-integer solver. It then solves again
+with that total held, spending what is left on the bench (`bench_total`), so
+the bench never costs the XI a point. In `transfers` mode every player brought
+in must also start the first gameweek planned, unless he is locked; a transfer
+count where that is impossible is returned as not `feasible` with the
+`reason`. Each plan reports the XI total after hits (`objective`) and the best
+plan is the one with the highest, ties going to the better bench, then to
+fewer transfers. Before solving, it drops only candidates other candidates dominate (no dearer, no fewer
 points in any gameweek) from at least the position's quota plus five clubs,
 which provably keeps the optimum. A manager's budget is the bank plus the
 squad's selling value. Free transfers and selling prices are estimated from

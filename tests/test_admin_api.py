@@ -728,7 +728,11 @@ class WorkingTeamApiTests(OptimizerApiTests):
         self.assertTrue(result["from_working_squad"])
         self.assertEqual(sorted(result["plans"][0]["squad_ids"]), sorted(pick["id"] for pick in draft["picks"]))
         self.assertEqual(result["locked_ids"], [locked_in])
+        self.assertTrue(result["new_players_start"])
         for plan in result["plans"][1:]:
+            if plan["feasible"]:
+                new = {player["id"] for player in plan["squad"] if player["new"]}
+                self.assertLessEqual(new - {locked_in}, set(plan["lineups"][0]["starting_ids"]))
             if plan["feasible"]:
                 self.assertIn(locked_in, plan["squad_ids"])
                 self.assertNotIn(locked_out, plan["squad_ids"])

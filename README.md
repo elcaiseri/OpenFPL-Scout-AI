@@ -219,8 +219,10 @@ player, every model's projection, how the projection would change against
 each opponent, his season so far, and why the AI picked him or not.
 
 The optimizer finds the provably best squad (scipy's integer-programming
-solver) within the budget, positions and three-per-club rule, maximising each
-gameweek's best XI plus captain and a tenth of the bench. It only leaves out
+solver) within the budget, positions and three-per-club rule. The starting XI
+comes first: it maximises each gameweek's best XI plus captain after hits, and
+only then uses the money left to improve the bench. Every player a transfer
+brings in goes straight into the XI, unless you locked him. It only leaves out
 players that others provably beat (no dearer, no fewer points in any
 gameweek, from enough clubs), so the result stays exact. Official FPL does
 not publish free transfers or selling prices, so both are estimated from

@@ -1735,7 +1735,7 @@ def _outlook(entry_id: int, request: OutlookRequest) -> Dict[str, Any]:
             )
             solution = optimizer.solve_squad(
                 pool, [gameweek], budget=plan_context["budget"],
-                current_ids=[row["id"] for row in squad], bench_weight=0.0,
+                current_ids=[row["id"] for row in squad], bench_tiebreak=False,
                 locked_ids=locked, banned_ids=banned,
             )
             totals[gameweek] = solution["projected_total"] if solution else None
