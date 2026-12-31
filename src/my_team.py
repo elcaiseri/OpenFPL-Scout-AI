@@ -446,14 +446,19 @@ def apply_overrides(
     overrides: Mapping[int, Mapping[str, Any]],
     raw: Optional[Mapping[int, float]] = None,
     model_points: Optional[Mapping[int, Mapping[str, float]]] = None,
+    raw_models: Optional[Mapping[int, Mapping[str, float]]] = None,
 ) -> Tuple[List[Dict[str, Any]], Dict[int, Dict[str, float]], List[str]]:
     """Projection records and per-model points with the overrides applied.
 
     Each changed record keeps ``base_expected_points`` and
     ``base_availability_factor``, and model points are scaled by the same
-    ratio (or by the re-projection for a player ruled out).
+    ratio. A player ruled out (no points to scale) takes each model's own
+    as-fit points from ``raw_models``, scaled to the new projection; without
+    them his model points are dropped, so their disagreement reads as
+    unknown rather than as all models agreeing.
     """
     raw = raw or {}
+    raw_models = raw_models or {}
     model_points = {int(key): dict(value) for key, value in (model_points or {}).items()}
     notes: List[str] = []
     result = []
@@ -478,7 +483,17 @@ def apply_overrides(
                     ratio = expected / base
                     model_points[player_id] = {name: value * ratio for name, value in models.items()}
                 else:
-                    model_points[player_id] = {name: expected for name in models}
+                    as_fit = raw_models.get(player_id) or {}
+                    ensemble = _number(raw.get(player_id), None)
+                    if as_fit and ensemble:
+                        ratio = expected / ensemble
+                        model_points[player_id] = {
+                            name: float(value) * ratio
+                            for name, value in as_fit.items()
+                            if value is not None
+                        }
+                    else:
+                        model_points.pop(player_id, None)
         result.append(record)
     return result, model_points, notes
 

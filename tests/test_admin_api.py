@@ -706,6 +706,13 @@ class WorkingTeamApiTests(OptimizerApiTests):
         self.assertGreater(row["expected_points"], 0.0)
         self.assertEqual(row["availability_factor"], 1.0)
         self.assertTrue(row["overridden"])
+        # The as-fit re-projection keeps each model's own points, so the
+        # captaincy spread and risk reflect how far the models disagree.
+        from src.admin import _raw_projections_with_models
+
+        raw, models = _raw_projections_with_models(self.scout, data["gameweek"], [injured])
+        self.assertEqual(set(raw), {injured})
+        self.assertGreater(len(set(models[injured].values())), 1)
 
     def test_optimize_plans_from_the_working_squad_with_locks_and_bans(self):
         first = self.swap_options(4)

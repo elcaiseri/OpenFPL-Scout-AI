@@ -16,7 +16,7 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Literal, Mapping, Optional
+from typing import Any, Callable, Dict, List, Literal, Mapping, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -1145,9 +1145,16 @@ def _require_open(scout: Any, gameweek: int) -> None:
 
 def _raw_projections(scout: Any, gameweek: int, ids: List[int]) -> Dict[int, float]:
     """Projections as if fit for players ruled out (the sandbox path)."""
+    return _raw_projections_with_models(scout, gameweek, ids)[0]
+
+
+def _raw_projections_with_models(
+    scout: Any, gameweek: int, ids: List[int]
+) -> Tuple[Dict[int, float], Dict[int, Dict[str, float]]]:
+    """As-fit projections for players ruled out, and each model's own points."""
     ids = sorted(set(int(value) for value in ids))
     if not ids:
-        return {}
+        return {}, {}
     inputs = scout.model_inputs(gameweek)
     key = (int(gameweek), inputs.built_at, tuple(ids))
     if key in _raw_cache:
@@ -1156,9 +1163,15 @@ def _raw_projections(scout: Any, gameweek: int, ids: List[int]) -> Dict[int, flo
         inputs, availability_overrides={player_id: 1.0 for player_id in ids}
     )
     values = frame.drop_duplicates("id").set_index("id")["expected_points"]
-    result = {
-        player_id: float(values.loc[player_id]) for player_id in ids if player_id in values.index
-    }
+    by_model = insights.model_points_by_id(frame.attrs.get("inference", {}))
+    result = (
+        {
+            player_id: float(values.loc[player_id])
+            for player_id in ids
+            if player_id in values.index
+        },
+        {player_id: dict(by_model[player_id]) for player_id in ids if by_model.get(player_id)},
+    )
     _raw_cache[key] = result
     while len(_raw_cache) > RAW_CACHE_SIZE:
         _raw_cache.pop(next(iter(_raw_cache)))
@@ -1448,13 +1461,14 @@ def _working_team(entry_id: int, request: TeamRequest) -> Dict[str, Any]:
     ]
     notes: List[str] = []
     raw: Dict[int, float] = {}
+    raw_models: Dict[int, Dict[str, float]] = {}
     if need:
         try:
-            raw = _raw_projections(scout, prediction_gameweek, need)
+            raw, raw_models = _raw_projections_with_models(scout, prediction_gameweek, need)
         except Exception as error:
             notes.append(f"Players ruled out could not be re-projected as fit ({error}).")
     adjusted, adjusted_models, override_notes = my_team.apply_overrides(
-        records, overrides, raw, model_points
+        records, overrides, raw, model_points, raw_models
     )
     notes.extend(override_notes)
     by_id = {int(record["id"]): record for record in adjusted if record.get("id") is not None}

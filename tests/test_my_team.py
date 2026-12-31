@@ -228,8 +228,29 @@ class OverrideTests(unittest.TestCase):
         self.assertEqual(by_id[2]["expected_points"], 4.0)
         self.assertEqual(by_id[3]["expected_points"], 0.0)
         self.assertEqual(scaled[1], {"a": 2.0, "b": 6.0})
-        self.assertEqual(scaled[2], {"a": 4.0})
+        # Ruled out, with no as-fit model points: their disagreement is
+        # unknown, so none are reported rather than an invented agreement.
+        self.assertNotIn(2, scaled)
         self.assertEqual(notes, [])
+
+    def test_a_restored_player_keeps_each_models_own_view(self):
+        records = [{"id": 6, "web_name": "F", "expected_points": 0.0, "availability_factor": 0.0}]
+        models = {6: {"a": 0.0, "b": 0.0}}
+        as_fit = {6: {"a": 1.0, "b": 11.0}}
+        _, full, _ = my_team.apply_overrides(records, {6: {"availability": 100}}, {6: 6.0}, models, as_fit)
+        self.assertEqual(full[6], {"a": 1.0, "b": 11.0})
+        _, half, _ = my_team.apply_overrides(records, {6: {"availability": 50}}, {6: 6.0}, models, as_fit)
+        self.assertEqual(half[6], {"a": 0.5, "b": 5.5})
+
+        players = make_players(p6={"expected_points": 6.0})
+        picks = make_picks(captain=6, vice=7)
+        option = {row["id"]: row for row in my_team.captaincy_options(players, picks, full)}[6]
+        self.assertEqual(option["model_spread"], 5.0)
+        self.assertEqual(option["risk"], "high")
+        _, unknown, _ = my_team.apply_overrides(records, {6: {"availability": 100}}, {6: 6.0}, models)
+        option = {row["id"]: row for row in my_team.captaincy_options(players, picks, unknown)}[6]
+        self.assertIsNone(option["model_spread"])
+        self.assertEqual(option["risk"], "unknown")
 
     def test_horizon_frames_use_the_raw_lookup_for_players_ruled_out(self):
         points = pd.DataFrame({11: [2.0, 0.0], 12: [4.0, 0.0]}, index=[1, 2])
