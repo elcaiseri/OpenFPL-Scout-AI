@@ -2,13 +2,15 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
+from src.version import APP_VERSION
+
 
 class ResponseModel(BaseModel):
     scout_team: List[Dict[str, Any]]
     player_points: List[Dict[str, Any]] = Field(default_factory=list)
     gameweek: int
     strategy: str = "model-ensemble"
-    version: str = "7.0.0"
+    version: str = APP_VERSION
     source: str = "official-fpl"
     # True once the deadline has passed: the archived pre-deadline forecast.
     frozen: bool = False
@@ -40,7 +42,7 @@ class TeamRatingModel(BaseModel):
     risks: List[str] = Field(default_factory=list)
     squad: List[Dict[str, Any]] = Field(default_factory=list)
     strategy: str = "model-ensemble"
-    version: str = "7.0.0"
+    version: str = APP_VERSION
     source: str = "official-fpl"
     frozen: bool = False
     # The manager's bank at the last deadline, in £m, when FPL publishes it.
@@ -51,9 +53,18 @@ class TeamRatingModel(BaseModel):
     # Single transfers that raise the squad's projection within the bank, best
     # first; empty unless transfers_open (see src/transfers.py).
     transfers: List[Dict[str, Any]] = Field(default_factory=list)
+    # The same 15 players in their best XI, armband and bench order, with
+    # what changed; null unless transfers_open and the squad can field a
+    # legal XI (see src/lineup.py).
+    optimized_lineup: Optional[Dict[str, Any]] = None
     # Clubs with more than three of the squad's players, e.g. after a
     # real-life transfer; FPL's next transfer out must come from one.
     clubs_over_limit: Dict[str, int] = Field(default_factory=dict)
+    # The chip played with the picks ("bboost", "3xc", "freehit",
+    # "wildcard"), if any, and the points the Gameweek's transfers cost.
+    # Both describe picks_gameweek, for scoring the squad live.
+    active_chip: Optional[str] = None
+    transfer_cost: int = 0
 
 
 class OfficialFPLCollectionModel(BaseModel):

@@ -1,8 +1,10 @@
 # OpenFPL Scout AI Team API
 
-Version: 7.0.0
+Version: see `version` in `GET /api`. It is set in one place, `[project] version`
+in `pyproject.toml`; see [Versioning](#versioning).
 
-OpenFPL Scout AI Team generates player projections and a positional 15-player squad.
+OpenFPL Scout AI Team uses an AI model ensemble to generate AI Scout Team predictions and
+a positional 15-player squad.
 The public official Fantasy Premier League API remains the authoritative
 runtime source. From GW2, missing match-stat inputs can be filled by guarded
 FPL Data enrichment when the exact configured season is available.
@@ -78,6 +80,7 @@ inputs and forecasts before returning.
 | GET | `/api/fpl/gameweeks` | Public | All mapped official event records |
 | GET | `/api/fpl/gameweeks/status` | Public | Bonus processing and league update state |
 | GET | `/api/fpl/gameweeks/{gameweek}/live` | Bearer | Live points enriched with player identity |
+| GET | `/api/fpl/gameweeks/{gameweek}/live-points` | Public | Live points and minutes of each player who has played, whether his match is in play, and the clubs whose Gameweek is over |
 | GET | `/api/fpl/dream-team` | Bearer | Official season dream team when published |
 | GET | `/api/fpl/gameweeks/{gameweek}/dream-team` | Bearer | Official event dream team when published |
 
@@ -106,6 +109,7 @@ prices are expressed in millions.
 |---|---|---|---|
 | GET | `/api/fpl/fixtures` | Public | Named home/away fixtures, scores, kickoff, and difficulty |
 | GET | `/api/fpl/fixtures/{fixture_id}/stats` | Bearer | Official per-player fixture statistics |
+| GET | `/api/fpl/fixtures/{fixture_id}/highlights` | Public | Score plus goals, assists, cards, saves, bonus and BPS leaders by player |
 
 Fixtures accept `gameweek`, official `team_id`, `future_only`, and `finished`.
 
@@ -159,11 +163,12 @@ curl "http://localhost:8000/api/scout/team-rating?entry_id=1234567&gameweek=1"
 
 Team ratings use the latest picks made public by official FPL. When planning a
 future Gameweek, OpenFPL scores that published lineup with the selected
-Gameweek's projections. The 100-point rating allocates 80 points to starting-XI
-quality against the budget-free AI benchmark, 10 to captaincy, and 10 to
-availability. A picked player FPL no longer lets managers select (for example,
-after leaving the league) is scored with zero points and zero availability and
-is marked `projection_missing`.
+Gameweek's projections. Automatic substitutions made in the published Gameweek
+are undone first, since FPL does not carry them over. The 100-point rating
+allocates 80 points to starting-XI quality against the budget-free AI
+benchmark, 10 to captaincy, and 10 to availability. A picked player FPL no
+longer lets managers select (for example, after leaving the league) is scored
+with zero points and zero availability and is marked `projection_missing`.
 
 A rating also returns `bank` (the manager's bank at the last deadline, in £m)
 and `transfers_open`, which is true while the Gameweek's official deadline is
@@ -178,6 +183,20 @@ best XI plus captain, and `cost` the price difference. `clubs_over_limit`
 names clubs with more than three of the squad's players, which a real-life
 transfer can cause: FPL then requires the next transfer out to come from that
 club, so only those sales are suggested.
+
+While `transfers_open` is true, `optimized_lineup` arranges the manager's own
+15 players into their best legal XI, armband and bench order; it is `null`
+once the deadline has passed, or if the squad cannot field a legal XI.
+`picks` lists all 15 with their `id`, `pick_position`, `role` (`"captain"`,
+`"vice"` or empty) and `multiplier`, and `rating` is the score of that
+arrangement. `changes` holds `starts` (`in` and `out` names), `captain` and
+`vice` (`from` and `to`, or `null` if unchanged) and `bench` (the new order of
+the three outfield substitutes, or `null`); `changed` is true if any of these
+differ. Projections are compared to two decimals, and ties keep the manager's
+own choice. `gain` is the increase in the XI's projected points with one
+armband, leaving chips out. The top-level `rating`, `projected_points`,
+`captain` and `squad` still describe the lineup before these changes, with any
+automatic substitutions undone.
 
 Projections are made per fixture: double-gameweek players receive the sum of
 both matches, and players whose club has no fixture receive zero. Model points
@@ -302,7 +321,9 @@ frozen forecast, made at `forecast_captured_at`, and it does not change on
 later requests. `freeze_method` says how it was frozen: `deadline` for the
 forecast captured before the deadline, or `after-deadline` for a closed
 Gameweek that had no such forecast (for example, one that closed before frozen
-forecasts shipped) and was frozen on its first recall. That freeze keeps an
+forecasts shipped) and was frozen on its first recall. `version` is the app
+version that made the forecast, so a frozen Gameweek keeps the one it was
+predicted with; `GET /api` reports the version running now. That freeze keeps an
 older version's forecast when its archive proves it predates the deadline, and
 otherwise the prediction made on that recall. Open Gameweeks are predicted live
 and report `frozen: false`, as do closed ones when the archive is disabled.
@@ -325,6 +346,31 @@ wait for a prediction already under way. After a cold start, the public
 squad may be answered the same way from the open Gameweek's archived
 forecast, if it is under an hour old (`prediction_restore_max_age_seconds`),
 was made by the running models, and availability has not changed since.
+
+## Versioning
+
+The app's version is set in one place: `[project] version` in
+`pyproject.toml`. `src/version.py` reads it at startup, and the API catalog
+(`GET /api`) and the OpenAPI document report it. Each forecast records it when
+it is made, and the `version` of a squad or rating is its forecast's.
+
+Merges to `main` raise the patch version by themselves (6.6.0 -> 6.6.1). Once
+the tests pass and the merge has deployed, the `version` job in
+`.github/workflows/tests.yml` commits the new version to `main`, and that commit
+deploys in turn. A merge that changes only docs or tests keeps the version, and
+merges made within a few minutes of each other share one increase.
+
+For a larger step, set the version in the pull request; the job then leaves it
+alone. uv rewrites `pyproject.toml` and `uv.lock` together:
+
+```bash
+uv version --bump minor   # 6.6.1 -> 6.7.0; or --bump major
+uv version 6.7.0          # or set it outright
+```
+
+A deployment can override it without a commit by setting `OPENFPL_VERSION`
+(for example `OPENFPL_VERSION=6.7.0-rc1` on a preview build); `.env` may set it
+locally.
 
 ## Historical model training
 

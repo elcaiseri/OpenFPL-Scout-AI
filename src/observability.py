@@ -17,7 +17,7 @@ import time
 from collections import deque
 from datetime import datetime, timezone
 from functools import lru_cache
-from typing import Any, Callable, Deque, Dict, Iterable, List, Optional
+from typing import Any, Callable, Deque, Dict, Iterable, Iterator, List, Optional
 
 LEVELS = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}
 PROCESS_STARTED_AT = time.time()
@@ -315,15 +315,29 @@ class MetricsMiddleware:
         return "unmatched"
 
 
+def app_routes(app: Any) -> Iterator[Any]:
+    """Every route of the app, those of included routers one by one.
+
+    FastAPI keeps an included router as a single entry in ``app.routes``
+    (older releases copied its routes there).
+    """
+    for route in app.routes:
+        included = getattr(route, "effective_route_contexts", None)
+        if callable(included):
+            yield from included()
+        else:
+            yield route
+
+
 def route_resolver_for(app: Any) -> Callable[[Dict[str, Any]], str]:
-    """Match a scope against ``app.routes`` and return the route template."""
+    """Match a scope against the app's routes and return the route template."""
     from starlette.routing import Match
 
     @lru_cache(maxsize=512)
     def resolve(method: str, path: str) -> str:
         scope = {"type": "http", "method": method, "path": path, "root_path": ""}
         partial = None
-        for route in app.routes:
+        for route in app_routes(app):
             try:
                 match, _ = route.matches(scope)
             except Exception:

@@ -1,3 +1,4 @@
+import time
 import unittest
 from urllib.parse import urlparse
 
@@ -359,6 +360,174 @@ class OfficialFPLClientTests(unittest.TestCase):
         self.assertEqual(result["elements"][0]["web_name"], "Player")
         self.assertEqual(result["elements"][0]["team_name"], "Manchester United")
         self.assertEqual(result["elements"][0]["stats"]["total_points"], 6)
+
+    def test_live_points_list_only_players_who_have_played(self):
+        live = {
+            "elements": [
+                {
+                    "id": 10,
+                    "stats": {"minutes": 90, "total_points": 6},
+                    "explain": [{"fixture": 1, "stats": []}],
+                },
+                # Played and scored nothing: kept, so the page shows 0.
+                {
+                    "id": 11,
+                    "stats": {"minutes": 30, "total_points": 0},
+                    "explain": [{"fixture": 2, "stats": []}],
+                },
+                # Booked off the bench, a negative score still shows.
+                {"id": 12, "stats": {"minutes": 5, "total_points": -1}},
+                # Not played yet: left out rather than shown as 0.
+                {"id": 13, "stats": {"minutes": 0, "total_points": 0}},
+                {"id": 14, "stats": {}},
+            ]
+        }
+        fixtures = [
+            # Full time, bonus still provisional: no longer in play.
+            {
+                "id": 1, "team_h": 1, "team_a": 2, "started": True,
+                "finished": False, "finished_provisional": True,
+            },
+            {
+                "id": 2, "team_h": 2, "team_a": 3, "started": True,
+                "finished": False, "finished_provisional": False,
+            },
+            {
+                "id": 3, "team_h": 3, "team_a": 4, "started": False,
+                "finished": False, "finished_provisional": False,
+            },
+        ]
+        session = FakeSession(
+            {
+                "event/1/live/": live,
+                "bootstrap-static/": bootstrap(),
+                "fixtures/?event=1": fixtures,
+            }
+        )
+        client = OfficialFPLClient(session=session, live_cache_ttl=60)
+
+        result = client.live_points(1)
+
+        self.assertEqual(
+            result,
+            {
+                "gameweek": 1,
+                "players": [
+                    {"id": 10, "points": 6, "minutes": 90, "playing": False},
+                    {"id": 11, "points": 0, "minutes": 30, "playing": True},
+                    {"id": 12, "points": -1, "minutes": 5, "playing": False},
+                ],
+                # Club 2 still plays fixture 2; club 1's match is over.
+                "finished_teams": [1],
+            },
+        )
+        # Live scoring is kept for a minute, not the season data's five.
+        remaining = client._cache["event/1/live/"].expires_at - time.monotonic()
+        self.assertLessEqual(remaining, 60)
+        self.assertGreater(remaining, 50)
+
+    def test_fixture_highlights_name_each_sides_players_from_the_fresh_fixture(self):
+        def fixture(**changes):
+            return {
+                "id": 5,
+                "event": 1,
+                "team_h": 1,
+                "team_a": 2,
+                "team_h_score": None,
+                "team_a_score": None,
+                "team_h_difficulty": 3,
+                "team_a_difficulty": 4,
+                "started": False,
+                "finished": False,
+                "minutes": 0,
+                "kickoff_time": "2026-08-15T14:00:00Z",
+                "stats": [],
+            } | changes
+
+        bps = [{"value": value, "element": 11} for value in (40, 30, 20, 10)]
+        live = fixture(
+            started=True,
+            minutes=67,
+            team_h_score=0,
+            team_a_score=2,
+            stats=[
+                {"identifier": "goals_scored", "h": [], "a": [{"value": 2, "element": 10}]},
+                {"identifier": "assists", "h": [], "a": []},
+                {
+                    "identifier": "yellow_cards",
+                    "h": [{"value": 1, "element": 11}],
+                    "a": [{"value": 1, "element": 10}],
+                },
+                {"identifier": "bps", "h": bps, "a": [{"value": 0, "element": 10}]},
+            ],
+        )
+        session = FakeSession(
+            {
+                "bootstrap-static/": add_player(bootstrap()),
+                # The season list, cached for five minutes, has not caught up.
+                "fixtures/": [fixture()],
+                "fixtures/?event=1": [live],
+            }
+        )
+        client = OfficialFPLClient(session=session)
+
+        result = client.fixture_highlights(5)
+
+        self.assertEqual(result["fixture"]["minutes"], 67)
+        self.assertEqual(result["fixture"]["away_team"]["score"], 2)
+        self.assertEqual(result["fixture"]["home_team"]["name"], "Arsenal")
+        self.assertEqual(
+            [item["identifier"] for item in result["highlights"]],
+            ["goals_scored", "yellow_cards", "bps"],
+        )
+        goals = result["highlights"][0]
+        self.assertEqual(goals["label"], "Goals")
+        self.assertEqual(goals["home"], [])
+        self.assertEqual(
+            goals["away"], [{"player_id": 10, "web_name": "Player", "value": 2}]
+        )
+        bps_row = result["highlights"][2]
+        self.assertEqual([row["value"] for row in bps_row["home"]], [40, 30, 20])
+        self.assertEqual(bps_row["away"], [])
+
+    def test_fixture_highlights_for_an_unknown_fixture_raise_not_found(self):
+        session = FakeSession({"fixtures/": []})
+        client = OfficialFPLClient(session=session)
+
+        with self.assertRaises(OfficialFPLNotFoundError):
+            client.fixture_highlights(99)
+
+    def test_live_points_name_the_clubs_whose_gameweek_is_over(self):
+        payload = bootstrap()
+        payload["teams"] += [{"id": 3, "name": "Chelsea"}, {"id": 4, "name": "Spurs"}]
+
+        def fixture(fixture_id, home, away, **state):
+            return {"id": fixture_id, "event": 1, "team_h": home, "team_a": away} | state
+
+        session = FakeSession(
+            {
+                "event/1/live/": {"elements": []},
+                "bootstrap-static/": payload,
+                "fixtures/?event=1": [
+                    # Arsenal's first match is over, its second still to play.
+                    fixture(1, 1, 2, finished=True),
+                    fixture(2, 1, 3, started=True),
+                    # Awaiting FPL's final check still counts as over.
+                    fixture(3, 2, 4, finished_provisional=True),
+                ],
+            }
+        )
+
+        result = OfficialFPLClient(session=session).live_points(1)
+
+        # Spurs' and Man Utd's matches are over; Arsenal and Chelsea play on.
+        self.assertEqual(result["finished_teams"], [2, 4])
+
+    def test_live_points_reject_an_invalid_payload(self):
+        client = OfficialFPLClient(session=FakeSession({"event/1/live/": {}}))
+
+        with self.assertRaises(OfficialFPLAPIError):
+            client.live_points(1)
 
     def test_maps_manager_profile_and_transfers(self):
         manager = {

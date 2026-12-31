@@ -85,6 +85,7 @@ official_fpl:
   timeout_seconds: 20
   cache_ttl_seconds: 300
   history_cache_ttl_seconds: 900
+  live_cache_ttl_seconds: 60
   max_workers: 8
 
 # Temporary, permission-pending enrichment of missing historical match inputs.
@@ -148,4 +149,5 @@ models:
     year: 2026-2027
     weight: 0.037356
 
-version: "7.0.0"
+# The app version lives in pyproject.toml only (see src/version.py):
+# bump it with `uv version --bump minor`.

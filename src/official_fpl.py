@@ -65,6 +65,23 @@ def _team_name(name: Any) -> Any:
     return TEAM_NAME_ALIASES.get(str(name), str(name))
 
 
+# The fixture stats the FPL site lists for a match, in its order: the
+# identifier, its label, and how many players per side to show (None: all).
+# Only the Bonus Points System ranks every player, so it shows its leaders.
+FIXTURE_HIGHLIGHTS = (
+    ("goals_scored", "Goals", None),
+    ("assists", "Assists", None),
+    ("own_goals", "Own goals", None),
+    ("penalties_saved", "Penalties saved", None),
+    ("penalties_missed", "Penalties missed", None),
+    ("yellow_cards", "Yellow cards", None),
+    ("red_cards", "Red cards", None),
+    ("saves", "Saves", None),
+    ("bonus", "Bonus", None),
+    ("bps", "Bonus Points System", 3),
+)
+
+
 class OfficialFPLClient:
     """Read players, match history, gameweeks, and fixtures from FPL."""
 
@@ -74,6 +91,7 @@ class OfficialFPLClient:
         timeout: float = 20.0,
         cache_ttl: int = 300,
         history_cache_ttl: int = 900,
+        live_cache_ttl: int = 60,
         max_workers: int = 8,
         session: Optional[requests.Session] = None,
     ) -> None:
@@ -81,6 +99,9 @@ class OfficialFPLClient:
         self.timeout = timeout
         self.cache_ttl = cache_ttl
         self.history_cache_ttl = history_cache_ttl
+        # Live scoring moves every minute during matches, so it is kept for
+        # less time than the slower-moving season data.
+        self.live_cache_ttl = live_cache_ttl
         self.max_workers = max(1, max_workers)
         self.session = session or self._build_session()
         self._cache: Dict[str, _CacheEntry] = {}
@@ -304,7 +325,77 @@ class OfficialFPLClient:
 
     def event_live(self, gameweek: int) -> Mapping[str, Any]:
         """Return the complete official live payload for one gameweek."""
-        return self._mapping_resource(f"event/{gameweek}/live/")
+        return self._mapping_resource(
+            f"event/{gameweek}/live/", ttl=self.live_cache_ttl
+        )
+
+    def live_points(self, gameweek: int) -> Dict[str, Any]:
+        """Return the live official points of each player who has played.
+
+        A player with no minutes yet is left out rather than listed with 0
+        points, so a page can tell "not played yet" from "played and scored
+        0". The payload stays small: an id, points and minutes per player,
+        and ``playing``: whether one of his matches is in play right now, so a
+        page can tell a score still moving from one at full time.
+
+        ``finished_teams`` lists the clubs whose Gameweek is over: every
+        fixture finished, or none at all. Their players without minutes
+        will not play, so a manager's bench can come on for them.
+        """
+        elements = self.event_live(gameweek).get("elements")
+        if not isinstance(elements, list):
+            raise OfficialFPLAPIError(
+                f"Official live response for gameweek {gameweek} has an "
+                "invalid schema"
+            )
+        in_play = self._fixtures_in_play(gameweek)
+        players = []
+        for element in elements:
+            stats = element.get("stats") or {}
+            minutes = self._number(stats.get("minutes"))
+            points = self._number(stats.get("total_points"))
+            if not np.isfinite(minutes) or minutes <= 0:
+                continue
+            players.append(
+                {
+                    "id": int(element["id"]),
+                    "points": int(points) if np.isfinite(points) else 0,
+                    "minutes": int(minutes),
+                    "playing": any(
+                        entry.get("fixture") in in_play
+                        for entry in element.get("explain") or []
+                        if isinstance(entry, Mapping)
+                    ),
+                }
+            )
+        return {
+            "gameweek": gameweek,
+            "players": players,
+            "finished_teams": self._finished_teams(gameweek),
+        }
+
+    def _finished_teams(self, gameweek: int) -> List[int]:
+        fixtures = self._list_resource(
+            f"fixtures/?event={gameweek}", ttl=self.live_cache_ttl
+        )
+        pending = set()
+        for fixture in fixtures:
+            if not (fixture.get("finished") or fixture.get("finished_provisional")):
+                pending.update({int(fixture["team_h"]), int(fixture["team_a"])})
+        teams = {int(team["id"]) for team in self.bootstrap()["teams"]}
+        return sorted(teams - pending)
+
+    def _fixtures_in_play(self, gameweek: int) -> set:
+        """Ids of the gameweek's fixtures kicked off and not yet over."""
+        fixtures = self._list_resource(
+            f"fixtures/?event={gameweek}", ttl=self.live_cache_ttl
+        )
+        return {
+            fixture.get("id")
+            for fixture in fixtures
+            if fixture.get("started")
+            and not (fixture.get("finished") or fixture.get("finished_provisional"))
+        }
 
     def mapped_event_live(self, gameweek: int) -> Dict[str, Any]:
         """Map live official player scoring for a gameweek."""
@@ -492,16 +583,20 @@ class OfficialFPLClient:
             "winners": self._get_json(f"winners/phase/{phase_id}/"),
         }
 
-    def _mapping_resource(self, path: str) -> Mapping[str, Any]:
-        payload = self._get_json(path)
+    def _mapping_resource(
+        self, path: str, ttl: Optional[int] = None
+    ) -> Mapping[str, Any]:
+        payload = self._get_json(path, ttl=ttl)
         if not isinstance(payload, Mapping):
             raise OfficialFPLAPIError(
                 f"Official FPL resource has an invalid object schema: /{path}"
             )
         return payload
 
-    def _list_resource(self, path: str) -> List[Dict[str, Any]]:
-        payload = self._get_json(path)
+    def _list_resource(
+        self, path: str, ttl: Optional[int] = None
+    ) -> List[Dict[str, Any]]:
+        payload = self._get_json(path, ttl=ttl)
         if not isinstance(payload, list):
             raise OfficialFPLAPIError(
                 f"Official FPL resource has an invalid list schema: /{path}"
@@ -634,31 +729,104 @@ class OfficialFPLClient:
                 continue
             if finished is not None and bool(fixture.get("finished")) != finished:
                 continue
-            results.append(
-                {
-                    "id": int(fixture["id"]),
-                    "gameweek": fixture.get("event"),
-                    "kickoff_time": fixture.get("kickoff_time"),
-                    "started": bool(fixture.get("started")),
-                    "finished": bool(fixture.get("finished")),
-                    "finished_provisional": bool(fixture.get("finished_provisional")),
-                    "minutes": fixture.get("minutes"),
-                    "provisional_start_time": bool(
-                        fixture.get("provisional_start_time")
-                    ),
-                    "home_team": self._fixture_team(
-                        teams.get(home_id, {}),
-                        fixture.get("team_h_score"),
-                        fixture.get("team_h_difficulty"),
-                    ),
-                    "away_team": self._fixture_team(
-                        teams.get(away_id, {}),
-                        fixture.get("team_a_score"),
-                        fixture.get("team_a_difficulty"),
-                    ),
-                }
-            )
+            results.append(self._mapped_fixture(fixture, teams))
         return results
+
+    def _mapped_fixture(
+        self, fixture: Mapping[str, Any], teams: Mapping[Any, Mapping[str, Any]]
+    ) -> Dict[str, Any]:
+        """Map one official fixture with named home and away teams."""
+        home_id = int(fixture["team_h"])
+        away_id = int(fixture["team_a"])
+        return {
+            "id": int(fixture["id"]),
+            "gameweek": fixture.get("event"),
+            "kickoff_time": fixture.get("kickoff_time"),
+            "started": bool(fixture.get("started")),
+            "finished": bool(fixture.get("finished")),
+            "finished_provisional": bool(fixture.get("finished_provisional")),
+            "minutes": fixture.get("minutes"),
+            "provisional_start_time": bool(
+                fixture.get("provisional_start_time")
+            ),
+            "home_team": self._fixture_team(
+                teams.get(home_id, {}),
+                fixture.get("team_h_score"),
+                fixture.get("team_h_difficulty"),
+            ),
+            "away_team": self._fixture_team(
+                teams.get(away_id, {}),
+                fixture.get("team_a_score"),
+                fixture.get("team_a_difficulty"),
+            ),
+        }
+
+    def fixture_highlights(self, fixture_id: int) -> Dict[str, Any]:
+        """Summarise one fixture's official FPL stats, as the FPL site does.
+
+        Goals, assists, cards, saves, bonus and the Bonus Points System
+        leaders, by side and by player. The fixture is read again from its
+        gameweek's list, cached for a minute, so a live match stays current.
+        """
+        fixture = next(
+            (item for item in self.fixtures() if int(item["id"]) == fixture_id),
+            None,
+        )
+        if fixture is None:
+            raise OfficialFPLNotFoundError(
+                f"Official FPL fixture {fixture_id} was not found"
+            )
+        if fixture.get("event") is not None:
+            current = self._list_resource(
+                f"fixtures/?event={int(fixture['event'])}", ttl=self.live_cache_ttl
+            )
+            fixture = next(
+                (item for item in current if int(item["id"]) == fixture_id), fixture
+            )
+
+        teams = {team["id"]: team for team in self.mapped_teams()}
+        players = {player["id"]: player for player in self.mapped_players()}
+        stats = {
+            stat.get("identifier"): stat
+            for stat in fixture.get("stats") or []
+            if isinstance(stat, Mapping)
+        }
+
+        def side(entries: Any, limit: Optional[int]) -> List[Dict[str, Any]]:
+            rows = []
+            for entry in entries or []:
+                player_id = int(entry["element"])
+                value = self._number(entry.get("value"))
+                if not np.isfinite(value) or value == 0:
+                    continue
+                rows.append(
+                    {
+                        "player_id": player_id,
+                        "web_name": players.get(player_id, {}).get("web_name"),
+                        "value": int(value),
+                    }
+                )
+            rows.sort(key=lambda row: (-row["value"], str(row["web_name"] or "")))
+            return rows[:limit] if limit else rows
+
+        highlights = []
+        for identifier, label, limit in FIXTURE_HIGHLIGHTS:
+            stat = stats.get(identifier) or {}
+            home = side(stat.get("h"), limit)
+            away = side(stat.get("a"), limit)
+            if home or away:
+                highlights.append(
+                    {
+                        "identifier": identifier,
+                        "label": label,
+                        "home": home,
+                        "away": away,
+                    }
+                )
+        return {
+            "fixture": self._mapped_fixture(fixture, teams),
+            "highlights": highlights,
+        }
 
     def mapped_player_summary(self, player_id: int) -> Dict[str, Any]:
         """Map official current-season history and upcoming player fixtures."""

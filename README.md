@@ -2,8 +2,9 @@
 
 <img src="assets/openfpl-predictive-lion-frameless-2026-512.png" alt="OpenFPL Scout AI Team logo" width="160">
 
-OpenFPL predicts Fantasy Premier League player points and selects a complete
-15-player squad for each Gameweek. It combines live official FPL data with a
+OpenFPL is a free AI Scout Team for Fantasy Premier League managers. It
+predicts player points and selects a complete 15-player squad for each
+Gameweek. It combines live official FPL data with a
 Ridge, XGBoost, CatBoost, and MLP ensemble, then presents the result through a
 responsive web dashboard and FastAPI service.
 
@@ -43,7 +44,8 @@ responsive web dashboard and FastAPI service.
   pitch and table views, detailed player cards, and a manager team-rating mode.
 - A public FPL team ID can be scored from 0–100 against the same AI benchmark,
   with separate starting-XI, captaincy, and availability signals, plus up to
-  three affordable transfers that raise its projection.
+  three affordable transfers that raise its projection and, until the deadline,
+  a one-click lineup optimizer for the XI, armband and bench order.
 - The Gameweek and a rated team ID stay in the address bar (`?gw=`,
   `?team=`), so any view can be bookmarked or shared.
 - Optional FPL Data enrichment can fill missing historical statistics from GW2
@@ -54,14 +56,17 @@ but do not affect player projections or selection.
 
 ## Run locally
 
-Requirements: Python 3.9 or newer and
+Requirements: Python 3.12 and
 [uv](https://docs.astral.sh/uv/). Model artifacts must exist at the paths in
 `config/config.yaml`; generated models are not stored in Git.
 
 ```bash
-uv sync
+uv sync --all-groups
 uv run uvicorn main:app --reload
 ```
+
+`--all-groups` adds scikit-learn, XGBoost, and CatBoost, which the saved models
+need to load. A plain `uv sync` is enough to run the tests.
 
 Run the test suite with:
 
@@ -96,6 +101,19 @@ below, whatever the permission status, set:
 ```dotenv
 FPL_DATA_ACKNOWLEDGE_PERMISSION_PENDING=false
 ```
+
+### Versioning
+
+The version is set in one place, `[project] version` in `pyproject.toml`, and
+the API reports it from there. Each merge to `main` that changes the app raises
+the patch version automatically. For a larger step, run this in the pull
+request; it updates `pyproject.toml` and `uv.lock` together:
+
+```bash
+uv version --bump minor   # or --bump major, or: uv version 6.7.0
+```
+
+`OPENFPL_VERSION=6.7.0-rc1` overrides it for one deployment without a commit.
 
 ## Docker
 
@@ -344,6 +362,7 @@ uv run python -m scripts.download_fpl_data \
 | `src/admin.py`, `src/insights.py`, `src/observability.py` | Owner dashboard API, explanations and accuracy, in-process metrics and logs |
 | `static/admin/` | Owner dashboard |
 | `static/` | Responsive dashboard |
+| `static/festive.css` | Christmas look for the header, the squad and all that changes with the Gameweek, on from 1 December until FPL finishes the last Gameweek of the festive fixtures (`?festive=on` previews it) |
 | `scripts/` | Official archive collection and guarded data import |
 | `tests/` | API, data, feature, inference, and selection tests |
 

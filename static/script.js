@@ -6,6 +6,14 @@ const CONFIG = {
     requestRetries: 2,
     retryDelayMs: 500,
     requestTimeoutMs: 30000,
+    // Live points move during matches; FPL's own feed updates about once a
+    // minute, so a live Gameweek is checked again at that pace.
+    livePollMs: 60000,
+    // A match summary opened again within a minute is not read again; a
+    // finished one never is.
+    fixtureSummaryMaxAgeMs: 60000,
+    // The fixture grid's window: the Gameweek on screen and the five after.
+    fixtureGridWeeks: 6,
     retryStatuses: [429, 500, 502, 503, 504],
     // Squad and team-rating reads can run full model inference. They wait as
     // long as the server takes, and only a gateway or cold-start failure
@@ -18,7 +26,10 @@ const CONFIG = {
         refresh: gameweek => `/api/scout/refresh?gameweek=${gameweek}`,
         teamRating: (entryId, gameweek) => `/api/scout/team-rating?entry_id=${entryId}&gameweek=${gameweek}`,
         events: '/api/fpl/gameweeks',
-        fixtures: gameweek => `/api/fpl/fixtures?gameweek=${gameweek}`
+        fixtures: gameweek => `/api/fpl/fixtures?gameweek=${gameweek}`,
+        allFixtures: '/api/fpl/fixtures',
+        livePoints: gameweek => `/api/fpl/gameweeks/${gameweek}/live-points`,
+        fixtureHighlights: fixtureId => `/api/fpl/fixtures/${fixtureId}/highlights`
     }
 };
 
@@ -64,9 +75,33 @@ const appState = {
     shownPlayers: new Map(),
     // Whether the rating's transfer suggestions were opened with their button.
     transfersShown: false,
+    // Whether the rating's optimized lineup was asked for with its button.
+    lineupOptimized: false,
     // The List view's order: a column and a direction.
     tableSort: { key: 'xpts', direction: 'desc' },
     tableRows: [],
+    // The squad on the pitch and its subtitle, drawn again when live points
+    // arrive.
+    shownSquad: null,
+    // Live points by Gameweek: a Map of player id → { points, minutes } that
+    // holds only players who have played.
+    livePoints: new Map(),
+    // Clubs whose Gameweek is over, by Gameweek: their players without
+    // minutes will not play, so a manager's bench can come on for them.
+    liveFinishedTeams: new Map(),
+    liveTimer: null,
+    // Fixtures in the rail by id, their summaries once read, and the newest
+    // summary opened, so a slower read never fills a newer one's sheet.
+    shownFixtures: new Map(),
+    fixtureSummaries: new Map(),
+    fixtureSummaryToken: 0,
+    // Section 04 shows this Gameweek's rail or the fixture grid, whose
+    // season fixtures load once, when it is first opened.
+    fixtureView: 'rail',
+    fixtureSort: 'easiest',
+    allFixtures: null,
+    allFixturesTimestamp: 0,
+    allFixturesPromise: null,
     countdownTimer: null
 };
 
@@ -129,11 +164,17 @@ const utils = {
     // goalkeeper, 3–5 defenders, 2–5 midfielders, 1–3 forwards — plus the
     // armband, which doubles its top projection. Null without a legal XI.
     bestLineupPoints(players) {
+        const best = this.bestLineup(players);
+        return best && best.base + best.captain;
+    },
+
+    // The XI behind bestLineupPoints: its players, their projected total
+    // (base), and the armband's projection (captain) and player.
+    bestLineup(players) {
+        const projection = player => Math.max(0, this.number(player.expected_points, 0));
         const byPosition = { GK: [], DEF: [], MID: [], FWD: [] };
-        players.forEach(player => {
-            byPosition[this.positionCode(player)]?.push(Math.max(0, this.number(player.expected_points, 0)));
-        });
-        Object.values(byPosition).forEach(points => points.sort((a, b) => b - a));
+        players.forEach(player => byPosition[this.positionCode(player)]?.push(player));
+        Object.values(byPosition).forEach(group => group.sort((a, b) => projection(b) - projection(a)));
         let best = null;
         for (let defenders = 3; defenders <= 5; defenders += 1) {
             for (let midfielders = 2; midfielders <= 5; midfielders += 1) {
@@ -142,11 +183,29 @@ const utils = {
                 const counts = { GK: 1, DEF: defenders, MID: midfielders, FWD: forwards };
                 if (Object.entries(counts).some(([code, count]) => byPosition[code].length < count)) continue;
                 const lineup = Object.entries(counts).flatMap(([code, count]) => byPosition[code].slice(0, count));
-                const base = lineup.reduce((sum, points) => sum + points, 0);
-                if (best === null || base > best.base) best = { base, captain: Math.max(...lineup) };
+                const base = lineup.reduce((sum, player) => sum + projection(player), 0);
+                if (best === null || base > best.base) {
+                    const captain = lineup.reduce((top, player) => projection(player) > projection(top) ? player : top);
+                    best = { base, captain: projection(captain), players: lineup, captainPlayer: captain };
+                }
             }
         }
-        return best && best.base + best.captain;
+        return best;
+    },
+
+    // A player's live FPL points in the Gameweek on screen, or null when he
+    // has not played (yet), so the page shows nothing rather than 0.
+    livePoints(player) {
+        const points = appState.livePoints.get(Number(appState.currentGameweek));
+        const entry = points?.get(Number(player?.id));
+        return entry ? entry.points : null;
+    },
+
+    // Whether one of his matches is in play right now, so his score can
+    // still move: false once it is over, and for anyone yet to play.
+    livePlaying(player) {
+        const points = appState.livePoints.get(Number(appState.currentGameweek));
+        return points?.get(Number(player?.id))?.playing === true;
     },
 
     // A published FPL pick carries its slot: 1–11 start, 12–15 are the bench
@@ -289,6 +348,8 @@ const utils = {
         appState.ratingCache.clear();
         appState.eventsCache = null;
         appState.eventsTimestamp = 0;
+        appState.allFixtures = null;
+        appState.allFixturesTimestamp = 0;
     }
 };
 
@@ -322,6 +383,8 @@ const dom = new Proxy({}, {
             ratingTransferList: 'rating-transfer-list', ratingBank: 'rating-bank',
             ratingClubLimit: 'rating-club-limit',
             transfersToggle: 'transfers-toggle', transfersToggleNote: 'transfers-toggle-note',
+            lineupToggle: 'lineup-toggle', lineupToggleNote: 'lineup-toggle-note',
+            lineupNote: 'lineup-note',
             shareRating: 'share-rating',
             credits: 'credits', playerDialog: 'player-dialog', dialogClose: 'dialog-close',
             dialogPositionBadge: 'dialog-position-badge', dialogPlayerName: 'dialog-player-name',
@@ -329,7 +392,15 @@ const dom = new Proxy({}, {
             dialogFixture: 'dialog-fixture', dialogVenue: 'dialog-venue',
             dialogPrice: 'dialog-price', dialogOwnership: 'dialog-ownership',
             dialogTotalPoints: 'dialog-total-points', dialogRole: 'dialog-role',
-            dialogNews: 'dialog-news'
+            dialogNews: 'dialog-news', dialogLive: 'dialog-live',
+            dialogLivePoints: 'dialog-live-points',
+            liveTotal: 'live-total', liveTotalPoints: 'live-total-points',
+            fixtureDialog: 'fixture-dialog', fixtureDialogClose: 'fixture-dialog-close',
+            fixtureDialogKicker: 'fixture-dialog-kicker', fixtureDialogTitle: 'fixture-dialog-title',
+            fixtureDialogMeta: 'fixture-dialog-meta', fixtureHighlights: 'fixture-highlights',
+            ratingLive: 'rating-live', ratingLivePoints: 'rating-live-points',
+            ratingLiveNote: 'rating-live-note',
+            fixtureGrid: 'fixture-grid', fixtureGridShell: 'fixture-grid-shell'
         };
         return document.getElementById(ids[property] || property);
     }
@@ -347,6 +418,7 @@ const dataLoader = {
         const payload = await utils.fetchJson(CONFIG.endpoints.events);
         appState.eventsCache = payload.results || [];
         appState.eventsTimestamp = Date.now();
+        festive.apply(appState.eventsCache);
         return appState.eventsCache;
     },
 
@@ -538,14 +610,23 @@ const playerRenderer = {
         const opponentCode = utils.escapeHtml(utils.opponentCode(player.opponent_team_name));
         const venue = utils.venueCode(player);
         const roleClass = player.role ? ` ${utils.escapeHtml(player.role)}` : '';
+        // Once he has played, a player's live points take the price's place:
+        // the Gameweek's deadline has passed, so its prices no longer matter.
+        // A player whose match is in play is lit up apart from those whose
+        // match is over: his score can still move.
+        const live = utils.livePoints(player);
+        const playing = live !== null && utils.livePlaying(player);
+        const liveClass = live === null ? '' : playing ? ' has-live is-playing' : ' has-live';
+        const liveLabel = live === null ? ''
+            : `, ${live} live points${playing ? ', playing now' : ''}`;
         const availability = player.status_info.className !== 'available'
             ? `<span class="card-alert ${player.status_info.className}" title="${player.status_info.label}">!</span>`
             : '';
 
         return `
-            <button class="player-card${roleClass}" type="button"
+            <button class="player-card${roleClass}${liveClass}" type="button"
                 data-player="${this.dataAttribute(player)}"
-                aria-label="${name}, ${player.expected_points.toFixed(2)} expected points (xPts)">
+                aria-label="${name}, ${player.expected_points.toFixed(2)} expected points (xPts)${liveLabel}">
                 ${this.roleBadge(player)}${availability}
                 <div class="card-position">${player.position_code}</div>
                 <div class="player-name">${name}</div>
@@ -555,7 +636,9 @@ const playerRenderer = {
                     <span class="label-full">${opponent}</span><span class="label-code">${opponentCode}</span>
                 </div>
                 <div class="card-bottom">
-                    <span class="card-price">${utils.money(player.price)}</span>
+                    ${live === null
+                        ? `<span class="card-price">${utils.money(player.price)}</span>`
+                        : `<span class="live-points" title="${playing ? 'Live FPL points · playing now' : 'Live FPL points'}">${playing ? '<i class="live-dot" aria-hidden="true"></i>' : ''}${live}<small> pts</small></span>`}
                     <span class="expected-points">${player.expected_points.toFixed(2)}</span>
                 </div>
             </button>`;
@@ -569,6 +652,8 @@ const playerRenderer = {
             ? `<span class="table-role ${player.role}">${player.role === 'captain' ? 'C' : 'VC'}</span>`
             : '';
         const bench = utils.isBench(player) ? '<span class="table-role bench">SUB</span>' : '';
+        const live = utils.livePoints(player);
+        const playing = live !== null && utils.livePlaying(player);
         // On a phone the list drops to player, fixture and xPts, so position,
         // club code and any availability flag ride under the name instead.
         const flag = status.className !== 'available'
@@ -588,7 +673,7 @@ const playerRenderer = {
                 <td>${utils.money(player.price)}</td>
                 <td>${utils.percentage(player.selected_by_percent)}</td>
                 <td><span class="status-pill ${status.className}"><i></i>${status.label}</span></td>
-                <td><strong class="table-xpts">${player.expected_points.toFixed(2)}</strong></td>
+                <td>${live === null ? '' : `<span class="table-live${playing ? ' is-playing' : ''}" title="${playing ? 'Live FPL points · playing now' : 'Live FPL points'}">${playing ? '<i class="live-dot" aria-hidden="true"></i>' : ''}${live} pts</span>`}<strong class="table-xpts">${player.expected_points.toFixed(2)}</strong></td>
             </tr>`;
     }
 };
@@ -599,8 +684,9 @@ const dashboardRenderer = {
         this.pulse(data);
         this.statistics(data.scout_team);
         this.fixtures(data.fixtures, data.fixturesAvailable, data.fixturesLoading);
+        fixtureGrid.render();
         this.squad(data.scout_team);
-        dom.signalState.textContent = 'Projections ready';
+        dom.signalState.textContent = 'Predictions ready';
         dom.sourceState.textContent = 'Official data';
         if (data.credits) {
             // The footer's author link already credits the author, so show only
@@ -613,7 +699,7 @@ const dashboardRenderer = {
     header(data) {
         const event = data.event;
         dom.gameweekInfo.textContent = `Gameweek ${data.gameweek}`;
-        dom.modelVersion.textContent = data.version ? `GW ${data.gameweek} · Model v${data.version}` : '';
+        dom.modelVersion.textContent = data.version ? `GW ${data.gameweek} · AI model v${data.version}` : '';
         dom.modelVersion.hidden = !data.version;
         dom.deadlineDate.textContent = event?.deadline_time
             ? utils.deadline(event.deadline_time)
@@ -631,6 +717,13 @@ const dashboardRenderer = {
             const rating = appState.ratingData;
             if (rating && !dom.transfersToggle.disabled && utils.deadlinePassed(rating.gameweek)) {
                 teamRating.transfers(rating);
+            }
+            // So does the optimizer, and the published lineup comes back. It
+            // needs no bank, so it can be open when transfers are not.
+            if (rating && !dom.lineupToggle.disabled && utils.deadlinePassed(rating.gameweek)) {
+                appState.lineupOptimized = false;
+                teamRating.lineup(rating);
+                if (appState.squadMode === 'rating') teamRating.showSquad(rating);
             }
         };
         update();
@@ -672,6 +765,19 @@ const dashboardRenderer = {
             : '— xPts';
         dom.squadValue.textContent = value ? `£${value.toFixed(1)}m` : '—';
         dom.differentialCount.textContent = String(differentialCount);
+        this.liveTotal(players);
+    },
+
+    // The same best XI and armband as the projection, scored live: shown
+    // once one of its players has played.
+    liveTotal(players) {
+        const lineup = Array.isArray(players) ? utils.bestLineup(players) : null;
+        const played = lineup?.players.filter(player => utils.livePoints(player) !== null) || [];
+        dom.liveTotal.hidden = !played.length;
+        if (!played.length) return;
+        const total = played.reduce((sum, player) => sum + utils.livePoints(player), 0)
+            + (utils.livePoints(lineup.captainPlayer) ?? 0);
+        dom.liveTotalPoints.textContent = String(total);
     },
 
     fixtures(fixtures, available = true, loading = false) {
@@ -687,12 +793,15 @@ const dashboardRenderer = {
             dom.fixtureRail.innerHTML = '<div class="rail-loading">No Premier League fixtures have been published for this Gameweek.</div>';
             return;
         }
+        appState.shownFixtures = new Map(fixtures.map(fixture => [String(fixture.id), fixture]));
         dom.fixtureRail.innerHTML = fixtures.map(fixture => {
             const home = fixture.home_team || {};
             const away = fixture.away_team || {};
             const hasScore = fixture.started || fixture.finished;
+            const label = `${home.name || home.short_name || 'Home'} v ${away.name || away.short_name || 'Away'}: FPL match summary`;
             return `
-                <article class="fixture-card">
+                <button class="fixture-card" type="button" data-fixture="${utils.escapeHtml(fixture.id)}"
+                    aria-haspopup="dialog" aria-label="${utils.escapeHtml(label)}">
                     <div class="fixture-card-top">
                         <span>${utils.kickoff(fixture.kickoff_time)}</span>
                         <span>${fixture.finished ? 'FT' : fixture.started ? `${fixture.minutes || 0}′` : `GW${fixture.gameweek}`}</span>
@@ -706,7 +815,7 @@ const dashboardRenderer = {
                         <span><strong>${utils.escapeHtml(away.short_name || away.name)}</strong><small>${utils.escapeHtml(away.name)}</small></span>
                         <span class="fdr fdr-${away.difficulty || 0}">FDR ${away.difficulty || '—'}</span>
                     </div>
-                </article>`;
+                </button>`;
         }).join('');
     },
 
@@ -747,8 +856,13 @@ const dashboardRenderer = {
                 <div class="formation-line formation-bench">${bench.map(player => playerRenderer.card(player)).join('')}</div>
             </div>` : '';
         dom.pitch.innerHTML = lines + benchLine;
-        dom.pitch.classList.remove('fade-in');
-        requestAnimationFrame(() => dom.pitch.classList.add('fade-in'));
+        appState.shownSquad = { players, options };
+        // Live points redraw the same squad every minute; it fades in only
+        // when it first appears.
+        if (options.animate !== false) {
+            dom.pitch.classList.remove('fade-in');
+            requestAnimationFrame(() => dom.pitch.classList.add('fade-in'));
+        }
         this.fitNames();
 
         // Each row keeps its xPts rank, whichever column the list is sorted by.
@@ -819,8 +933,10 @@ const dashboardRenderer = {
 
     // Faint cards hold the squad's 2-5-5-3 shape while it loads, so the page
     // does not jump when the real cards arrive.
-    loading(message = 'Projecting the Gameweek…') {
+    loading(message = 'The AI Scout Team is predicting the Gameweek…') {
         dom.modelVersion.hidden = true;
+        dom.liveTotal.hidden = true;
+        appState.shownSquad = null;
         const placeholders = [2, 5, 5, 3].map(count => `
             <div class="formation-line placeholder-line" aria-hidden="true">${
                 '<span class="player-card placeholder"></span>'.repeat(count)
@@ -837,6 +953,8 @@ const dashboardRenderer = {
 
     error(message) {
         dom.modelVersion.hidden = true;
+        dom.liveTotal.hidden = true;
+        appState.shownSquad = null;
         dom.pitch.innerHTML = `
             <div class="error" role="alert">
                 <strong>Scout temporarily unavailable</strong>
@@ -888,6 +1006,383 @@ const tableSorting = {
             : (this.ascendingFirst.has(key) ? 'asc' : 'desc');
         appState.tableSort = { key, direction };
         dashboardRenderer.table();
+    }
+};
+
+// Live FPL points for the Gameweek on screen. They exist once its deadline
+// has passed, and change while its matches are played, so an unfinished
+// Gameweek is checked again every minute while the page is visible. A player
+// who has not played is absent from the feed and shows no score at all.
+const liveScores = {
+    start(gameweek) {
+        this.stop();
+        if (!utils.deadlinePassed(gameweek)) return;
+        this.load(gameweek);
+        const event = appState.events.find(item => Number(item.id) === Number(gameweek));
+        if (event?.finished) return;
+        appState.liveTimer = setInterval(() => {
+            if (globalThis.document?.hidden) return;
+            this.load(gameweek);
+        }, CONFIG.livePollMs);
+    },
+
+    stop() {
+        clearInterval(appState.liveTimer);
+        appState.liveTimer = null;
+    },
+
+    async load(gameweek) {
+        const key = Number(gameweek);
+        try {
+            const payload = await utils.fetchJson(CONFIG.endpoints.livePoints(key));
+            const players = payload?.data?.players;
+            if (!Array.isArray(players)) throw new Error('Invalid live points response');
+            appState.livePoints.set(key, new Map(players
+                .filter(item => utils.number(item?.minutes, 0) > 0)
+                .map(item => [Number(item.id), {
+                    points: utils.number(item.points, 0),
+                    minutes: utils.number(item.minutes, 0),
+                    playing: item.playing === true
+                }])));
+            const finished = payload.data.finished_teams;
+            appState.liveFinishedTeams.set(key, new Set(
+                (Array.isArray(finished) ? finished : []).map(Number)
+            ));
+        } catch (error) {
+            // Projections stay on screen; the next check tries again.
+            console.warn('Live points unavailable:', error);
+            return;
+        }
+        if (key === Number(appState.currentGameweek)) this.show();
+    },
+
+    // Draws the squad on screen again, the scout squad's live total, and a
+    // rated team's live score.
+    show() {
+        if (appState.currentData?.scout_team) {
+            dashboardRenderer.liveTotal(appState.currentData.scout_team);
+        }
+        if (appState.ratingData) teamRating.live(appState.ratingData);
+        const shown = appState.shownSquad;
+        if (shown && !appState.isRatingLoading) {
+            dashboardRenderer.squad(shown.players, { ...shown.options, animate: false });
+        }
+    }
+};
+
+// A fixture's FPL highlights, as the FPL site shows them when a match is
+// opened: goals, assists, cards, saves, bonus and the Bonus Points System
+// leaders of each side. Opened from a card in the fixtures rail.
+const fixtureSummary = {
+    // Counts read as "Saka 2" only above one; these read as values always.
+    valueStats: new Set(['saves', 'bonus', 'bps']),
+
+    status(fixture) {
+        if (fixture.finished || fixture.finished_provisional) return 'Full-time';
+        if (fixture.started) return `${utils.number(fixture.minutes, 0)}′ · Live`;
+        return 'Not started';
+    },
+
+    header(fixture) {
+        const home = fixture.home_team || {};
+        const away = fixture.away_team || {};
+        const code = team => team.short_name || utils.teamCode(team.name);
+        const started = fixture.started || fixture.finished;
+        dom.fixtureDialogKicker.textContent = [
+            fixture.gameweek ? `GW${fixture.gameweek}` : '', this.status(fixture)
+        ].filter(Boolean).join(' · ');
+        dom.fixtureDialogTitle.textContent = started
+            ? `${code(home)} ${home.score ?? 0} – ${away.score ?? 0} ${code(away)}`
+            : `${code(home)} v ${code(away)}`;
+        dom.fixtureDialogMeta.textContent = `${home.name || code(home)} v ${away.name || code(away)} · ${
+            utils.formatDate(fixture.kickoff_time, {
+                weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+            })}`;
+    },
+
+    message(text, className = '') {
+        dom.fixtureHighlights.innerHTML = `<p class="highlight-empty${className ? ` ${className}` : ''}">${utils.escapeHtml(text)}</p>`;
+    },
+
+    render(data) {
+        const fixture = data.fixture || {};
+        this.header(fixture);
+        const highlights = Array.isArray(data.highlights) ? data.highlights : [];
+        if (!highlights.length) {
+            this.message('No goals, assists, cards or saves yet.');
+            return;
+        }
+        const code = team => utils.escapeHtml(team?.short_name || utils.teamCode(team?.name));
+        const side = (rows, identifier) => {
+            if (!rows?.length) return '<ul><li class="highlight-none" aria-label="None">—</li></ul>';
+            return `<ul>${rows.map(row => {
+                const value = utils.number(row.value, 0);
+                const shown = this.valueStats.has(identifier) || value > 1;
+                return `<li><span>${utils.escapeHtml(row.web_name || 'Unknown')}</span>${shown ? `<b>${value}</b>` : ''}</li>`;
+            }).join('')}</ul>`;
+        };
+        dom.fixtureHighlights.innerHTML = `
+            <div class="highlight-teams" aria-hidden="true"><span>${code(fixture.home_team)}</span><span>${code(fixture.away_team)}</span></div>
+            ${highlights.map(item => `
+                <section class="highlight-row">
+                    <h3>${utils.escapeHtml(item.label)}</h3>
+                    <div class="highlight-sides">
+                        ${side(item.home, item.identifier)}
+                        ${side(item.away, item.identifier)}
+                    </div>
+                </section>`).join('')}`;
+    },
+
+    async open(fixtureId) {
+        const fixture = appState.shownFixtures.get(String(fixtureId)) || fixtureGrid.find(fixtureId);
+        if (!fixture) return;
+        const token = ++appState.fixtureSummaryToken;
+        this.header(fixture);
+        if (typeof dom.fixtureDialog.showModal === 'function' && !dom.fixtureDialog.open) {
+            dom.fixtureDialog.showModal();
+        }
+        if (!fixture.started && !fixture.finished) {
+            this.message(`Highlights appear here once the match kicks off, ${utils.kickoff(fixture.kickoff_time)}.`);
+            return;
+        }
+        const saved = appState.fixtureSummaries.get(String(fixtureId));
+        const fresh = saved && (saved.data.fixture?.finished
+            || Date.now() - saved.at < CONFIG.fixtureSummaryMaxAgeMs);
+        if (fresh) {
+            this.render(saved.data);
+            return;
+        }
+        this.message('Loading FPL highlights…');
+        try {
+            const payload = await utils.fetchJson(CONFIG.endpoints.fixtureHighlights(fixtureId));
+            if (!payload?.data?.fixture) throw new Error('Invalid match summary');
+            appState.fixtureSummaries.set(String(fixtureId), { data: payload.data, at: Date.now() });
+            if (token === appState.fixtureSummaryToken) this.render(payload.data);
+        } catch (error) {
+            console.warn('Match summary unavailable:', error);
+            if (token === appState.fixtureSummaryToken) {
+                this.message('FPL highlights are unavailable right now. Try again in a moment.', 'error-inline');
+            }
+        }
+    }
+};
+
+// A rated team's live score as FPL counts it: the starting XI's live points
+// (all 15 with Bench Boost), the armband doubled (tripled with Triple
+// Captain), and FPL's automatic substitutions. Those are provisional, as in
+// the FPL app: a starter is replaced only once his club's Gameweek is over
+// without him playing, by the first bench player in order who has played and
+// keeps a legal formation. The vice-captain takes the armband the same way.
+const managerLive = {
+    minimums: { GK: 1, DEF: 3, MID: 2, FWD: 1 },
+
+    // Null unless the squad was picked for the Gameweek it is scored for,
+    // and that Gameweek's live points have arrived.
+    score(rating) {
+        if (!rating || Number(rating.picks_gameweek) !== Number(rating.gameweek)) return null;
+        const gameweek = Number(rating.gameweek);
+        const points = appState.livePoints.get(gameweek);
+        if (!points) return null;
+        const finished = appState.liveFinishedTeams.get(gameweek) || new Set();
+        const squad = (rating.squad || [])
+            .filter(player => utils.number(player.pick_position, 0) >= 1)
+            .sort((a, b) => utils.number(a.pick_position, 0) - utils.number(b.pick_position, 0));
+        const starters = squad.filter(player => !utils.isBench(player));
+        if (starters.length !== 11) return null;
+
+        const live = player => points.get(Number(player?.id));
+        const out = player => !live(player) && finished.has(Number(player.team_id));
+        const benchBoost = rating.active_chip === 'bboost';
+        const lineup = [...starters];
+        const subs = [];
+        if (!benchBoost) {
+            const bench = squad.filter(player => utils.isBench(player));
+            starters.forEach((player, index) => {
+                if (!out(player)) return;
+                const position = utils.positionCode(player);
+                const count = code => lineup.filter(item => utils.positionCode(item) === code).length;
+                // Bench order decides: a bench player still to play is waited
+                // for, not skipped for a later one who has already played.
+                let replacement = null;
+                for (const candidate of bench) {
+                    const code = utils.positionCode(candidate);
+                    if ((code === 'GK') !== (position === 'GK')) continue;
+                    if (code !== position && count(position) - 1 < this.minimums[position]) continue;
+                    if (live(candidate)) replacement = candidate;
+                    if (live(candidate) || !out(candidate)) break;
+                }
+                if (!replacement) return;
+                bench.splice(bench.indexOf(replacement), 1);
+                lineup[index] = replacement;
+                subs.push({ out: player, in: replacement });
+            });
+        }
+
+        const captain = squad.find(player => player.role === 'captain');
+        const vice = squad.find(player => player.role === 'vice');
+        const armband = captain && !out(captain) ? captain
+            : vice && !out(vice) ? vice : null;
+        const counted = benchBoost ? squad : lineup;
+        const multiplier = rating.active_chip === '3xc' ? 3 : 2;
+        const base = counted.reduce((sum, player) => sum + (live(player)?.points ?? 0), 0);
+        const bonus = armband && counted.includes(armband)
+            ? (multiplier - 1) * (live(armband)?.points ?? 0) : 0;
+        const total = base + bonus;
+        const cost = Math.max(0, utils.number(rating.transfer_cost, 0));
+        return {
+            total,
+            net: total - cost,
+            cost,
+            subs,
+            armband,
+            viceCaptain: Boolean(armband && armband === vice),
+            played: counted.filter(player => live(player)).length
+        };
+    }
+};
+
+// Every club's next six Gameweeks at a glance: opponents, home or away, and
+// the official FDR, as FPL managers plan transfers and chips. Cells open the
+// same match sheet as the rail.
+const fixtureGrid = {
+    async load(force = false) {
+        const fresh = appState.allFixtures
+            && Date.now() - appState.allFixturesTimestamp < CONFIG.cacheExpiry;
+        if (fresh && !force) return appState.allFixtures;
+        if (!appState.allFixturesPromise) {
+            appState.allFixturesPromise = utils.fetchJson(CONFIG.endpoints.allFixtures).then(payload => {
+                if (!Array.isArray(payload?.results)) throw new Error('Invalid fixtures response');
+                appState.allFixtures = payload.results;
+                appState.allFixturesTimestamp = Date.now();
+                return appState.allFixtures;
+            }).finally(() => {
+                appState.allFixturesPromise = null;
+            });
+        }
+        return appState.allFixturesPromise;
+    },
+
+    find(fixtureId) {
+        return (appState.allFixtures || []).find(fixture => String(fixture.id) === String(fixtureId)) || null;
+    },
+
+    gameweeks(start = appState.currentGameweek) {
+        const first = Math.max(1, Number(start) || 1);
+        return Array.from({ length: CONFIG.fixtureGridWeeks }, (_, index) => first + index)
+            .filter(gameweek => gameweek <= 38);
+    },
+
+    // One row per club: its fixtures in each Gameweek of the window, and
+    // the average FDR the "Easiest run" order uses. A blank Gameweek
+    // counts as 5, as it scores nothing.
+    rows(fixtures, gameweeks) {
+        const clubs = new Map();
+        fixtures.forEach(fixture => [fixture.home_team, fixture.away_team].forEach(team => {
+            if (team?.id !== undefined && team?.id !== null && !clubs.has(Number(team.id))) {
+                clubs.set(Number(team.id), team);
+            }
+        }));
+        const inWindow = fixtures.filter(fixture => gameweeks.includes(Number(fixture.gameweek)));
+        return [...clubs.entries()].map(([id, club]) => {
+            const cells = gameweeks.map(gameweek => inWindow
+                .filter(fixture => Number(fixture.gameweek) === gameweek
+                    && (Number(fixture.home_team?.id) === id || Number(fixture.away_team?.id) === id))
+                .sort((a, b) => String(a.kickoff_time || '').localeCompare(String(b.kickoff_time || '')))
+                .map(fixture => {
+                    const home = Number(fixture.home_team?.id) === id;
+                    const side = home ? fixture.home_team : fixture.away_team;
+                    return {
+                        fixture,
+                        home,
+                        opponent: (home ? fixture.away_team : fixture.home_team) || {},
+                        difficulty: utils.number(side?.difficulty)
+                    };
+                }));
+            const values = cells.flatMap(cell => cell.length
+                ? cell.map(item => item.difficulty ?? 3) : [5]);
+            const average = values.reduce((sum, value) => sum + value, 0) / values.length;
+            return { club, cells, average };
+        });
+    },
+
+    sorted(rows) {
+        const name = row => String(row.club.name || row.club.short_name || '');
+        return [...rows].sort((a, b) => appState.fixtureSort === 'club'
+            ? name(a).localeCompare(name(b))
+            : a.average - b.average || name(a).localeCompare(name(b)));
+    },
+
+    cell(club, items, gameweek) {
+        if (!items.length) return '<td><span class="fdr-blank">Blank</span></td>';
+        return `<td><div class="fdr-stack">${items.map(item => {
+            const opponent = item.opponent.short_name || utils.teamCode(item.opponent.name);
+            const venue = item.home ? 'H' : 'A';
+            const label = `${club.short_name || club.name}: ${item.opponent.name || opponent} ${item.home ? 'at home' : 'away'}, `
+                + `Gameweek ${gameweek}, FDR ${item.difficulty ?? 'unknown'}`;
+            return `<button class="fdr-cell fdr-${item.difficulty || 0}" type="button"
+                data-fixture="${utils.escapeHtml(item.fixture.id)}" aria-haspopup="dialog"
+                aria-label="${utils.escapeHtml(label)}">${utils.escapeHtml(opponent)}<small>${venue}</small></button>`;
+        }).join('')}</div></td>`;
+    },
+
+    render() {
+        if (appState.fixtureView !== 'grid') return;
+        if (!appState.allFixtures) {
+            dom.fixtureGridShell.innerHTML = '<div class="rail-loading">Loading the next six Gameweeks…</div>';
+            return;
+        }
+        const gameweeks = this.gameweeks();
+        const rows = this.sorted(this.rows(appState.allFixtures, gameweeks));
+        if (!rows.length) {
+            dom.fixtureGridShell.innerHTML = '<div class="rail-loading">No Premier League fixtures have been published yet.</div>';
+            return;
+        }
+        dom.fixtureGridShell.innerHTML = `
+            <table class="fdr-grid">
+                <caption class="sr-only">Fixture difficulty for each club, Gameweeks ${gameweeks[0]} to ${gameweeks.at(-1)}</caption>
+                <thead><tr><th scope="col">Club</th>${gameweeks.map(gameweek => `<th scope="col">GW${gameweek}</th>`).join('')}<th scope="col" title="Average FDR, a blank Gameweek counting as 5">Avg</th></tr></thead>
+                <tbody>${rows.map(row => `
+                    <tr>
+                        <th scope="row"><strong>${utils.escapeHtml(row.club.short_name || utils.teamCode(row.club.name))}</strong><small>${utils.escapeHtml(row.club.name || '')}</small></th>
+                        ${row.cells.map((items, index) => this.cell(row.club, items, gameweeks[index])).join('')}
+                        <td class="fdr-average">${row.average.toFixed(1)}</td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>`;
+    },
+
+    async show(view) {
+        appState.fixtureView = view === 'grid' ? 'grid' : 'rail';
+        const grid = appState.fixtureView === 'grid';
+        dom.fixtureRail.hidden = grid;
+        dom.fixtureGrid.hidden = !grid;
+        document.querySelectorAll('[data-fixture-view]').forEach(button => {
+            const active = button.dataset.fixtureView === appState.fixtureView;
+            button.classList.toggle('active', active);
+            button.setAttribute('aria-pressed', String(active));
+        });
+        if (!grid) return;
+        this.render();
+        try {
+            await this.load();
+        } catch (error) {
+            console.warn('Season fixtures unavailable:', error);
+            if (appState.fixtureView === 'grid' && !appState.allFixtures) {
+                dom.fixtureGridShell.innerHTML = '<div class="rail-loading error-inline">The fixture grid could not load. Try again in a moment.</div>';
+            }
+            return;
+        }
+        this.render();
+    },
+
+    sortBy(key) {
+        appState.fixtureSort = key === 'club' ? 'club' : 'easiest';
+        document.querySelectorAll('[data-fixture-sort]').forEach(button => {
+            const active = button.dataset.fixtureSort === appState.fixtureSort;
+            button.classList.toggle('active', active);
+            button.setAttribute('aria-pressed', String(active));
+        });
+        this.render();
     }
 };
 
@@ -966,6 +1461,7 @@ const gameweekManager = {
         try {
             let resultsSyncStarted = false;
             let refreshStarted = false;
+            let liveStarted = false;
             const publish = data => {
                 // A newer load owns the screen; this one only fills the cache.
                 if (!isCurrent()) return;
@@ -982,6 +1478,10 @@ const gameweekManager = {
                 if (data.refresh_due && !refreshStarted) {
                     refreshStarted = true;
                     dataLoader.refreshPredictions(gameweek);
+                }
+                if (!liveStarted) {
+                    liveStarted = true;
+                    liveScores.start(gameweek);
                 }
                 // The squad is on screen. Player metadata and fixtures may
                 // still be loading, but the Gameweek can already be changed
@@ -1003,6 +1503,7 @@ const gameweekManager = {
             // before can be picked again.
             appState.currentGameweek = Number(gameweek);
             appState.currentData = null;
+            liveScores.stop();
             this.setActive(gameweek);
             dashboardRenderer.header({
                 gameweek,
@@ -1066,9 +1567,12 @@ const teamRating = {
     },
 
     render(data) {
-        // A new rating starts with its suggestions closed; showing the same
-        // one again keeps them as they were.
-        if (appState.ratingData !== data) appState.transfersShown = false;
+        // A new rating starts with its suggestions closed and its published
+        // lineup; showing the same one again keeps both as they were.
+        if (appState.ratingData !== data) {
+            appState.transfersShown = false;
+            appState.lineupOptimized = false;
+        }
         appState.ratingData = data;
         const score = utils.number(data.rating, 0);
         dom.ratingScore.textContent = String(Math.round(score));
@@ -1086,16 +1590,116 @@ const teamRating = {
             .map(item => `<li>${utils.escapeHtml(item)}</li>`).join('');
         dom.ratingRisks.innerHTML = (data.risks || [])
             .map(item => `<li>${utils.escapeHtml(item)}</li>`).join('');
+        this.lineup(data);
         this.transfers(data);
+        this.live(data);
         // Also when a rating already loaded is shown again (AI squad → Rate
         // your team): the address bar names the team on screen.
         shareLink.write();
         dom.teamRatingResult.hidden = false;
         dom.squadDisplay.hidden = false;
         dom.squadTools.hidden = false;
-        dashboardRenderer.squad(data.squad || [], {
-            subtitle: `${data.team_name || 'Your team'} · AI score ${Math.round(score)}/100`
-        });
+        this.showSquad(data);
+    },
+
+    // The rated team's live score, once one of the players it counts has
+    // played, with what shaped it: chip, auto-subs, armband, transfer hit.
+    live(data) {
+        const live = managerLive.score(data);
+        dom.ratingLive.hidden = !live?.played;
+        if (!live?.played) return;
+        dom.ratingLivePoints.textContent = String(live.total);
+        const chips = { bboost: 'Bench Boost', '3xc': 'Triple Captain', freehit: 'Free Hit', wildcard: 'Wildcard' };
+        const notes = [];
+        if (chips[data.active_chip]) notes.push(chips[data.active_chip]);
+        live.subs.forEach(sub => notes.push(`Auto-sub: ${sub.in.web_name} for ${sub.out.web_name}`));
+        if (live.viceCaptain) notes.push(`Armband to ${live.armband.web_name}`);
+        if (live.cost) notes.push(`${live.net} after the −${live.cost} transfer hit`);
+        dom.ratingLiveNote.textContent = notes.join(' · ');
+        dom.ratingLiveNote.hidden = !notes.length;
+    },
+
+    // A lineup can be optimized until the deadline, checked here as well as by
+    // the server, and only for a squad that can field a legal XI.
+    lineupWindow(data) {
+        const gameweek = Number(data.gameweek);
+        if (!data.transfers_open || utils.deadlinePassed(gameweek)) {
+            return {
+                open: false,
+                reason: Number.isFinite(gameweek)
+                    ? `Lineups are locked: the Gameweek ${gameweek} deadline has passed.`
+                    : 'Lineups are locked for this Gameweek.'
+            };
+        }
+        if (!data.optimized_lineup) {
+            return { open: false, reason: 'This squad has no legal starting XI to optimize.' };
+        }
+        return { open: true, reason: '' };
+    },
+
+    toggleLineup() {
+        const data = appState.ratingData;
+        if (!data || !this.lineupWindow(data).open) return;
+        appState.lineupOptimized = !appState.lineupOptimized;
+        this.lineup(data);
+        if (data.optimized_lineup.changed) this.showSquad(data);
+    },
+
+    // The optimizer's button and its note of what changed.
+    lineup(data) {
+        const access = this.lineupWindow(data);
+        const shown = access.open && appState.lineupOptimized;
+        const optimized = data.optimized_lineup;
+        dom.lineupToggle.disabled = !access.open;
+        dom.lineupToggle.textContent = !access.open ? 'Lineup optimizer closed'
+            : shown && optimized.changed ? 'Undo changes' : 'Optimize my lineup';
+        dom.lineupToggle.setAttribute('aria-expanded', String(shown));
+        dom.lineupToggleNote.textContent = access.reason;
+        dom.lineupToggleNote.hidden = access.open;
+        dom.lineupNote.hidden = !shown;
+        if (!shown) return;
+        if (!optimized.changed) {
+            dom.lineupNote.innerHTML = '<p class="lineup-note-title">Your lineup is already the best we can find.</p>';
+            return;
+        }
+        const name = value => utils.escapeHtml(value);
+        const armband = change => change
+            && `${name(change.to)}${change.from ? ` (was ${name(change.from)})` : ''}`;
+        const { starts, captain, vice, bench } = optimized.changes;
+        const rows = [
+            ['Start', starts.map(swap => `${name(swap.in)} for ${name(swap.out)}`).join(', ')],
+            ['Captain', armband(captain)],
+            ['Vice', armband(vice)],
+            ['Bench', bench?.map((player, index) => `${index + 1} ${name(player)}`).join(' · ')]
+        ].filter(([, text]) => text);
+        const summary = ['Lineup optimized'];
+        const gain = utils.number(optimized.gain, 0);
+        if (gain > 0) summary.push(`+${gain.toFixed(2)} xPts`);
+        // A doubtful player can add xPts and still lower the rating, so only a
+        // rise is mentioned.
+        const before = Math.round(utils.number(data.rating, 0));
+        const after = Math.round(utils.number(optimized.rating, 0));
+        if (after > before) summary.push(`rating ${before} → ${after}`);
+        dom.lineupNote.innerHTML = `
+            <p class="lineup-note-title">${summary.join(' · ')}</p>
+            <dl class="lineup-changes">${rows.map(([label, text]) => `<dt>${label}</dt><dd>${text}</dd>`).join('')}</dl>
+            <p class="lineup-note-hint">Make these changes in the FPL app before the deadline.</p>`;
+    },
+
+    // The rated squad on the pitch: the published lineup, or the optimized one
+    // while it is asked for. The rating's own data is never changed.
+    showSquad(data) {
+        const team = data.team_name || 'Your team';
+        const optimized = appState.lineupOptimized && this.lineupWindow(data).open
+            && data.optimized_lineup.changed;
+        let players = data.squad || [];
+        let subtitle = `${team} · AI score ${Math.round(utils.number(data.rating, 0))}/100`;
+        if (optimized) {
+            const picks = new Map(data.optimized_lineup.picks.map(pick => [pick.id, pick]));
+            players = players.map(player => ({ ...player, ...picks.get(player.id) }));
+            subtitle = `${team} · optimized lineup`;
+        }
+        dashboardRenderer.squad(players, { subtitle });
     },
 
     // Suggestions exist only before the deadline and with a published bank.
@@ -1207,6 +1811,147 @@ const teamRating = {
                 document.querySelectorAll('.gameweek-option').forEach(button => { button.disabled = false; });
             }
         }
+    }
+};
+
+// The Christmas look: snow, a candy stripe and the lion's hat. The Premier League
+// decides when it ends. Its festive programme is the run of Gameweeks from
+// Boxing Day to 7 January, and the look goes once FPL marks the last of them
+// finished, so nobody has to take it down. It returns every 1 December.
+// `?festive=on` shows it on any day.
+const festive = {
+    storageKey: 'openfpl.festiveHidden',
+    flakes: 24,
+    parts: [],
+    pitchWatch: null,
+    shown: false,
+
+    // The Christmas of the season's Gameweeks, as its year, while it is on;
+    // otherwise null. UK time is UTC in December and January.
+    current(events, now = Date.now()) {
+        const dated = (events || [])
+            .map(event => ({ finished: event.finished, deadline: new Date(event.deadline_time || NaN) }))
+            .filter(event => !Number.isNaN(event.deadline.getTime()))
+            .sort((a, b) => a.deadline - b.deadline);
+        const programme = dated.filter(({ deadline }) => {
+            const day = deadline.toISOString().slice(5, 10);
+            return day >= '12-26' || day <= '01-07';
+        });
+        const last = programme[programme.length - 1];
+        if (!last) return null;
+        const first = programme[0].deadline;
+        const year = first.getUTCFullYear() - (first.getUTCMonth() === 0 ? 1 : 0);
+        if (now < Date.UTC(year, 11, 1)) return null;
+        // The next Gameweek's deadline ends it too, should FPL never mark the
+        // last festive one finished.
+        const next = dated.find(event => event.deadline > last.deadline);
+        if (last.finished || (next && now >= next.deadline.getTime())) return null;
+        return year;
+    },
+
+    forced() {
+        try {
+            return new URLSearchParams(window.location.search).get('festive') === 'on';
+        } catch (error) {
+            return false;
+        }
+    },
+
+    hidden(year) {
+        try {
+            return localStorage.getItem(this.storageKey) === String(year);
+        } catch (error) {
+            return false;
+        }
+    },
+
+    apply(events = []) {
+        const forced = this.forced();
+        const year = this.current(events);
+        if (!forced && year === null) this.remove();
+        else if (!this.shown) this.show(year, !forced && this.hidden(year));
+    },
+
+    // The stripe and hat stay for a visitor who hid the snow.
+    show(year, withoutSnow) {
+        const template = document.getElementById('festive-template');
+        const header = document.querySelector?.('.header');
+        if (!template?.content || !header) return;
+        this.shown = true;
+        const styles = document.createElement('link');
+        styles.rel = 'stylesheet';
+        styles.href = template.dataset.styles;
+        this.parts = [styles];
+        // Nothing is drawn before its styles arrive, or if they never do.
+        styles.addEventListener('load', () => {
+            if (!this.shown) return;
+            const content = template.content.cloneNode(true);
+            const [stripe, close, snow, hat, pitch] = ['stripe', 'close', 'snow', 'hat', 'pitch']
+                .map(name => content.querySelector(`.festive-${name}`));
+            const pitchSnow = pitch.querySelector('.festive-snow');
+            header.querySelector('.brand-mark').append(hat);
+            header.prepend(stripe);
+            this.parts.push(hat, stripe, pitch);
+            this.dressPitch(pitch);
+            if (withoutSnow) return;
+            close.addEventListener('click', () => {
+                close.remove();
+                snow.remove();
+                pitchSnow.remove();
+                header.querySelector('.brand').focus({ preventScroll: true });
+                this.hide(year);
+            });
+            snow.innerHTML = pitchSnow.innerHTML = this.snow();
+            header.prepend(snow);
+            header.append(close);
+            this.parts.push(snow, close);
+        });
+        document.head.append(styles);
+    },
+
+    // Drawing a squad replaces everything on the pitch, so the decorations go
+    // back each time, first, where the cards cover them.
+    dressPitch(decorations) {
+        const dress = () => {
+            if (decorations.parentNode !== dom.pitch) dom.pitch.prepend(decorations);
+        };
+        this.pitchWatch = new MutationObserver(dress);
+        this.pitchWatch.observe(dom.pitch, { childList: true });
+        dress();
+    },
+
+    // Remembered for this Christmas only; a preview is not remembered.
+    hide(year) {
+        if (year === null) return;
+        try {
+            localStorage.setItem(this.storageKey, String(year));
+        } catch (error) {
+            // Private browsing or blocked storage: it returns next visit.
+        }
+    },
+
+    remove() {
+        this.pitchWatch?.disconnect();
+        this.pitchWatch = null;
+        this.parts.forEach(part => part.remove());
+        this.parts = [];
+        this.shown = false;
+    },
+
+    // Flakes spread evenly by steps that never line up, not at random, so
+    // the snow looks the same on every visit and never clumps.
+    snow() {
+        const spread = (index, step) => (index * step) % 1;
+        return Array.from({ length: this.flakes }, (_, index) => {
+            const time = 11 + spread(index, 0.382) * 10;
+            return `<i style="--x:${(spread(index, 0.618) * 98 + 1).toFixed(1)}%;`
+                + `--size:${(3 + spread(index, 0.471) * 5).toFixed(1)}px;`
+                + `--fade:${(0.35 + spread(index, 0.293) * 0.45).toFixed(2)};`
+                + `--time:${time.toFixed(1)}s;`
+                + `--delay:-${(spread(index, 0.755) * time).toFixed(1)}s;`
+                + `--drift:${(spread(index, 0.537) * 60 - 30).toFixed(0)}px;`
+                + `--rest:${(spread(index, 0.755) * 94 + 2).toFixed(1)}%"></i>`;
+        }).join('');
     }
 };
 
@@ -1375,6 +2120,10 @@ const interactions = {
         dom.dialogPlayerName.textContent = player.web_name;
         dom.dialogTeam.textContent = `${player.team_name} · ${status.label}`;
         dom.dialogPoints.textContent = utils.number(player.expected_points, 0).toFixed(2);
+        const live = utils.livePoints(player);
+        dom.dialogLive.hidden = live === null;
+        dom.dialogLivePoints.textContent = live === null ? '' : String(live);
+        dom.dialogLive.classList.toggle('is-playing', live !== null && utils.livePlaying(player));
         const venue = utils.venueCode(player);
         dom.dialogFixture.textContent = venue
             ? `${venue} · ${player.opponent_team_name}`
@@ -1425,8 +2174,11 @@ const interactions = {
         dom.refreshButton.disabled = true;
         appState.dashboardCache.delete(appState.currentGameweek);
         appState.eventsCache = null;
+        // The grid keeps the season's fixtures until they are read again.
+        appState.allFixturesTimestamp = 0;
         try {
             await gameweekManager.load(appState.currentGameweek, true);
+            if (appState.fixtureView === 'grid') await fixtureGrid.show('grid');
         } finally {
             dom.refreshButton.classList.remove('refreshing');
             dom.refreshButton.disabled = false;
@@ -1467,7 +2219,14 @@ const interactions = {
         document.querySelectorAll('[data-squad-mode-link]').forEach(link => {
             link.addEventListener('click', () => this.openSquadMode(link.dataset.squadModeLink));
         });
+        dom.lineupToggle.addEventListener('click', () => teamRating.toggleLineup());
         dom.transfersToggle.addEventListener('click', () => teamRating.toggleTransfers());
+        document.querySelectorAll('[data-fixture-view]').forEach(button => {
+            button.addEventListener('click', () => fixtureGrid.show(button.dataset.fixtureView));
+        });
+        document.querySelectorAll('[data-fixture-sort]').forEach(button => {
+            button.addEventListener('click', () => fixtureGrid.sortBy(button.dataset.fixtureSort));
+        });
         dom.shareRating.addEventListener('click', () => {
             const rating = appState.ratingData;
             if (!rating) return;
@@ -1489,6 +2248,8 @@ const interactions = {
         document.addEventListener('click', event => {
             const target = event.target.closest('[data-player]');
             if (target) this.showPlayer(target);
+            const fixture = event.target.closest('[data-fixture]');
+            if (fixture) fixtureSummary.open(fixture.dataset.fixture);
         });
         dom.pitch.addEventListener('click', event => {
             if (event.target.closest('[data-retry]')) this.retry();
@@ -1502,6 +2263,10 @@ const interactions = {
             if (event.key === 'Escape' && dom.playerDialog.open) dom.playerDialog.close();
         });
         dom.dialogClose.addEventListener('click', () => dom.playerDialog.close());
+        dom.fixtureDialogClose.addEventListener('click', () => dom.fixtureDialog.close());
+        dom.fixtureDialog.addEventListener('click', event => {
+            if (event.target === dom.fixtureDialog) dom.fixtureDialog.close();
+        });
         dom.playerDialog.addEventListener('click', event => {
             if (event.target === dom.playerDialog) dom.playerDialog.close();
         });
@@ -1511,6 +2276,7 @@ const interactions = {
 const app = {
     init() {
         interactions.init();
+        festive.apply();
         this.start();
     },
 
@@ -1565,9 +2331,14 @@ window.FPLScoutApp = {
     dataLoader,
     dashboardRenderer,
     gameweekManager,
+    liveScores,
+    managerLive,
+    fixtureSummary,
+    fixtureGrid,
     teamRating,
     recentTeams,
     savedSquad,
+    festive,
     shareLink,
     tableSorting,
     interactions,

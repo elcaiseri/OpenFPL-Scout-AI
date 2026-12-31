@@ -34,6 +34,7 @@ from src.official_fpl import OfficialFPLAPIError, OfficialFPLNotFoundError
 from src.team_rating import rate_manager_team
 from src.scout import MAX_PLANNING_HORIZON
 from src.transfers import clubs_over_limit, currently_available, suggest_transfers
+from src.version import APP_VERSION
 
 logger = get_logger(__name__)
 
@@ -294,7 +295,7 @@ def _overview() -> Dict[str, Any]:
     return _json(
         {
             "generated_at": datetime.now(timezone.utc).isoformat(),
-            "version": context.config.get("version"),
+            "version": APP_VERSION,
             "environment": {
                 "production": context.is_production,
                 "service": os.environ.get("K_SERVICE"),

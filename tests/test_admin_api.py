@@ -15,6 +15,7 @@ import main
 from main import _api_catalog, _uses_bearer_auth, app
 from src.data_archive import DataArchive
 from src.features import MODEL_FEATURES
+from src.observability import app_routes, route_resolver_for
 from src.official_fpl import OfficialFPLClient
 from src.scout import FPLScout
 from tests.test_frozen_forecasts import BEFORE_GW3_DEADLINE, FakeFPL, FakeResponse
@@ -54,12 +55,21 @@ def request(method, target, *, token=TOKEN, body=None):
         "client": ("testclient", 50000),
     }
     messages = []
+    finished = asyncio.Event()
+    pending = [{"type": "http.request", "body": payload, "more_body": False}]
 
     async def receive():
-        return {"type": "http.request", "body": payload, "more_body": False}
+        # As a server does: the body once, then nothing until the response is
+        # sent. File responses listen for the disconnect while they stream.
+        if pending:
+            return pending.pop()
+        await finished.wait()
+        return {"type": "http.disconnect"}
 
     async def send(message):
         messages.append(message)
+        if message["type"] == "http.response.body" and not message.get("more_body"):
+            finished.set()
 
     asyncio.run(app(scope, receive, send))
     start = next(item for item in messages if item["type"] == "http.response.start")
@@ -77,7 +87,7 @@ def request(method, target, *, token=TOKEN, body=None):
 def admin_routes():
     return [
         route
-        for route in app.routes
+        for route in app_routes(app)
         if getattr(route, "path", "").startswith("/api/admin")
     ]
 
@@ -97,6 +107,11 @@ class AdminRouteStructureTests(unittest.TestCase):
         ]
         self.assertFalse([path for path in catalog_paths if path.startswith("/api/admin")])
         self.assertNotIn("/admin", schema["paths"])
+
+    def test_metrics_label_an_included_route_by_its_template(self):
+        resolve = route_resolver_for(app)
+        scope = {"type": "http", "method": "GET", "path": "/api/admin/managers/77/review"}
+        self.assertEqual(resolve(scope), "/api/admin/managers/{entry_id}/review")
 
     def test_requests_without_a_valid_token_are_rejected(self):
         with patch("src.auth.VALID_API_KEYS", {TOKEN}):

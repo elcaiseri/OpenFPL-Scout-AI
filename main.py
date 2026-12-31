@@ -23,6 +23,7 @@ from starlette.concurrency import run_in_threadpool
 
 from src import admin as admin_api
 from src.auth import verify_api_key
+from src.lineup import lineup_as_picked, optimize_lineup
 from src.logger import get_logger
 from src.models import (
     APICatalogModel,
@@ -43,6 +44,7 @@ from src.scout import FPLScout, InferenceError
 from src.team_rating import rate_manager_team
 from src.transfers import clubs_over_limit, suggest_transfers
 from src.utils import load_config
+from src.version import APP_VERSION
 
 logger = get_logger(__name__)
 # Recent log records for the owner dashboard (in memory, this instance only).
@@ -97,8 +99,8 @@ OPENAPI_TAGS = [
     {
         "name": "Scout AI",
         "description": (
-            "Model-ensemble player projections, optimized squads, and manager "
-            "team ratings."
+            "AI Scout Team predictions, optimized squads, and manager team ratings "
+            "from a four-model ensemble."
         ),
     },
     {
@@ -145,10 +147,10 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="OpenFPL Scout AI Team API",
     description=(
-        "AI-powered FPL Scout using official Fantasy Premier League data with "
+        "Free AI Scout Team predictions using official Fantasy Premier League data with "
         "guarded historical-stat enrichment"
     ),
-    version=config.get("version", "1.0.0"),
+    version=APP_VERSION,
     lifespan=lifespan,
     openapi_tags=OPENAPI_TAGS,
     **_documentation_config(IS_PRODUCTION),
@@ -167,9 +169,8 @@ app.add_middleware(
     route_resolver=route_resolver_for(app),
 )
 
-# Python 3.9's built-in table lacks .woff2 and .webp, and the slim image has
-# no /etc/mime.types to add them, so StaticFiles would mislabel the display
-# font and the logo.
+# Registered here so the display font and the logo are labelled right whatever
+# table the Python build carries; the slim image has no /etc/mime.types.
 mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("image/webp", ".webp")
 
@@ -268,7 +269,7 @@ def _api_catalog():
 # The page links its stylesheet and script by content, so a deploy's page never
 # runs beside an older copy of either that a browser kept from before the
 # no-cache header existed.
-VERSIONED_ASSETS = ("/static/style.css", "/static/script.js")
+VERSIONED_ASSETS = ("/static/style.css", "/static/script.js", "/static/festive.css")
 ADMIN_VERSIONED_ASSETS = ("/static/admin/admin.css", "/static/admin/admin.js")
 
 
@@ -433,7 +434,7 @@ async def get_api_info():
     """Return every public and authenticated route grouped by OpenAPI tag."""
     return {
         "message": "OpenFPL — Official FPL data with guarded stat enrichment",
-        "version": config.get("version", "1.0.0"),
+        "version": APP_VERSION,
         "source": "official-fpl (primary); fpl-data (optional enrichment)",
         "documentation": _documentation_links(IS_PRODUCTION),
         "tags": _api_catalog(),
@@ -704,6 +705,25 @@ async def get_official_fpl_live_gameweek(
 
 
 @app.get(
+    "/api/fpl/gameweeks/{gameweek}/live-points",
+    response_model=OfficialFPLItemModel,
+    tags=["Official FPL · Gameweeks"],
+    summary="Get live points of players who have played",
+    operation_id="get_official_fpl_live_points",
+)
+async def get_official_fpl_live_points(
+    gameweek: int = Path(..., ge=1, le=38),
+):
+    """Return each played player's live points; unplayed players are omitted.
+
+    Public and compact, for the web app's live squad scores. The full
+    breakdown stays on the authenticated live endpoint.
+    """
+    result = await _official_call(scout.official_client.live_points, gameweek)
+    return _official_item(f"/event/{gameweek}/live/", result)
+
+
+@app.get(
     "/api/fpl/dream-team",
     response_model=OfficialFPLItemModel,
     tags=["Official FPL · Gameweeks"],
@@ -748,6 +768,27 @@ async def get_official_fpl_fixture_stats(
         scout.official_client.mapped_fixture_stats, fixture_id
     )
     return _official_item(f"/fixture/{fixture_id}/stats/", result)
+
+
+@app.get(
+    "/api/fpl/fixtures/{fixture_id}/highlights",
+    response_model=OfficialFPLItemModel,
+    tags=["Official FPL · Fixtures"],
+    summary="Get a fixture's FPL highlights summary",
+    operation_id="get_official_fpl_fixture_highlights",
+)
+async def get_official_fpl_fixture_highlights(
+    fixture_id: int = Path(..., ge=1),
+):
+    """Return a match's score and its goals, assists, cards, saves and bonus.
+
+    Public, for the web app's fixture summaries. Each stat lists the players
+    of each side by value; the Bonus Points System lists its top three.
+    """
+    result = await _official_call(
+        scout.official_client.fixture_highlights, fixture_id
+    )
+    return _official_item("/fixtures/", result)
 
 
 @app.get(
@@ -1113,7 +1154,8 @@ async def _generate_scout_response(
                     "strategy", "model-ensemble"
                 )
             ),
-            version=config.get("version", "1.0.0"),
+            # The version that made this forecast, which a frozen one keeps.
+            version=str(predictions.attrs.get("app_version") or APP_VERSION),
             source=str(predictions.attrs.get("source", "official-fpl")),
             frozen=bool(predictions.attrs.get("frozen", False)),
             forecast_captured_at=predictions.attrs.get("forecast_captured_at"),
@@ -1132,7 +1174,7 @@ async def _generate_scout_response(
     "/api/scout",
     response_model=ResponseModel,
     tags=["Scout AI"],
-    summary="Generate a public live scout squad",
+    summary="Generate a public live AI scout squad",
     operation_id="generate_public_scout_team",
 )
 async def generate_public_scout_team(
@@ -1191,7 +1233,7 @@ async def refresh_public_scout_predictions(
     "/api/scout/team-rating",
     response_model=TeamRatingModel,
     tags=["Scout AI"],
-    summary="Rate a published FPL manager squad",
+    summary="Rate a published FPL manager squad with AI",
     operation_id="rate_public_manager_team",
 )
 async def rate_public_manager_team(
@@ -1227,8 +1269,17 @@ async def rate_public_manager_team(
             for player in prediction_records
             if player.get("id") is not None
         }
+        picks = picks_payload.get("picks", [])
+        if picks_gameweek < prediction_gameweek:
+            # FPL's automatic substitutions do not carry over to a later
+            # Gameweek. In the published one they stand, and it is scored so.
+            picks = lineup_as_picked(
+                picks,
+                picks_payload.get("automatic_subs") or [],
+                picks_payload.get("active_chip"),
+            )
         squad = []
-        for pick in picks_payload.get("picks", []):
+        for pick in picks:
             player_id = int(pick.get("element") or 0)
             official = pick.get("player") or {}
             prediction = predictions_by_id.get(player_id)
@@ -1279,6 +1330,9 @@ async def rate_public_manager_team(
                 )
             )
         )
+        optimized_lineup = (
+            optimize_lineup(squad, benchmark_records) if transfers_open else None
+        )
         manager_name = " ".join(
             str(manager.get(field) or "").strip()
             for field in ("player_first_name", "player_last_name")
@@ -1295,13 +1349,22 @@ async def rate_public_manager_team(
                     "strategy", "model-ensemble"
                 )
             ),
-            version=config.get("version", "1.0.0"),
+            # The version that made this forecast, which a frozen one keeps.
+            version=str(predictions.attrs.get("app_version") or APP_VERSION),
             source=str(predictions.attrs.get("source", "official-fpl")),
             frozen=frozen,
             bank=bank,
             transfers_open=transfers_open,
             transfers=transfers,
+            optimized_lineup=optimized_lineup,
             clubs_over_limit=clubs_over_limit(squad),
+            active_chip=picks_payload.get("active_chip") or None,
+            transfer_cost=int(
+                (picks_payload.get("entry_history") or {}).get(
+                    "event_transfers_cost"
+                )
+                or 0
+            ),
             **rating,
         )
     except HTTPException as error:
@@ -1326,7 +1389,7 @@ async def rate_public_manager_team(
     "/api/scout",
     response_model=ResponseModel,
     tags=["Scout AI"],
-    summary="Generate an authenticated live scout squad",
+    summary="Generate an authenticated live AI scout squad",
     operation_id="generate_authenticated_scout_team",
 )
 async def generate_authenticated_scout_team(
@@ -1341,7 +1404,7 @@ async def generate_authenticated_scout_team(
     "/api/gw/scout",
     response_model=ResponseModel,
     tags=["Scout AI"],
-    summary="Generate an authenticated gameweek squad",
+    summary="Generate an authenticated AI gameweek squad",
     operation_id="get_gameweek_scout_team",
 )
 async def get_scout_team(
@@ -1358,7 +1421,7 @@ async def get_scout_team(
     "/api/gw/playerpoints",
     response_model=ResponseModel,
     tags=["Scout AI"],
-    summary="Generate and filter player projections",
+    summary="Generate and filter AI Scout Team predictions",
     operation_id="get_gameweek_player_predictions",
 )
 async def get_player_predictions(

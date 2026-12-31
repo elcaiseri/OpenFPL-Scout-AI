@@ -5,19 +5,19 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#16051f">
-    <title>FPL Predictions, Captain Picks &amp; xPts | OpenFPL Scout AI Team</title>
+    <title>AI Scout Team Predictions, FPL Captain Picks &amp; xPts | OpenFPL</title>
     <meta name="description"
-        content="OpenFPL is an AI-powered FPL Scout using historical and live official data to predict player performance and optimise squad selection.">
+        content="Free AI Scout Team predictions for Fantasy Premier League: expected points, fantasy football stats and a full Gameweek squad from official FPL data.">
     <meta name="keywords"
-        content="FPL, Fantasy Premier League, FPL predictions, FPL tips, expected points, xPts, FPL captain picks, armband, differentials, FDR, Fixture Difficulty Rating, Gameweek, FPL deadline, Premier League fantasy football, FPL squad selector, team rating, FPL scout, price changes, bonus points, clean sheets">
+        content="AI Scout Team, AI Scout Team predictions, AI FPL scout, AI FPL predictions, FPL AI, FPL, Fantasy Premier League, FPL predictions, FPL stats, fantasy football stats, expected points, xPts, FPL captain picks, armband, differentials, FDR, Fixture Difficulty Rating, Gameweek, FPL deadline, Premier League fantasy football, FPL squad selector, team rating, FPL scout, price changes, bonus points, clean sheets">
     <meta name="author" content="Islam Kassem">
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
     <link rel="canonical" href="https://openfpl.kassem.dev/">
 
     <link rel="image_src" href="https://openfpl.kassem.dev/assets/openfpl-predictive-lion-frameless-2026-512.png">
-    <meta property="og:title" content="OpenFPL Scout AI Team — FPL Predictions, Captain Picks &amp; xPts">
+    <meta property="og:title" content="OpenFPL — AI Scout Team Predictions, FPL Captain Picks &amp; xPts">
     <meta property="og:description"
-        content="AI expected points (xPts) for every Premier League player, plus captain picks, differentials, FDR fixture context and a full 15-man Gameweek squad built on official FPL data.">
+        content="Free AI Scout Team predictions: expected points (xPts) for every Premier League player, plus captain picks, differentials, FDR fixture context and a full 15-man Gameweek squad built on official FPL data.">
     <meta property="og:image"
         content="https://openfpl.kassem.dev/assets/openfpl-predictive-lion-frameless-2026-512.png">
     <meta property="og:image:alt" content="OpenFPL Scout AI Team — AI Fantasy Premier League scout">
@@ -29,9 +29,9 @@
     <meta property="og:site_name" content="OpenFPL Scout AI Team">
 
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="OpenFPL Scout AI Team — FPL Predictions, Captain Picks &amp; xPts">
+    <meta name="twitter:title" content="OpenFPL — AI Scout Team Predictions, FPL Captain Picks &amp; xPts">
     <meta name="twitter:description"
-        content="AI expected points for every Premier League player, captain picks, differentials and a full 15-man Gameweek squad from official FPL data.">
+        content="Free AI Scout Team predictions: expected points for every Premier League player, captain picks, differentials and a full 15-man Gameweek squad from official FPL data.">
     <meta name="twitter:image"
         content="https://openfpl.kassem.dev/assets/openfpl-predictive-lion-frameless-2026-512.png">
     <meta name="twitter:image:alt" content="OpenFPL Scout AI Team — AI Fantasy Premier League scout">
@@ -47,7 +47,7 @@
                 "@id": "https://openfpl.kassem.dev/#app",
                 "name": "OpenFPL Scout AI Team",
                 "alternateName": "OpenFPL",
-                "description": "AI Fantasy Premier League scout that forecasts expected points (xPts) for every Premier League player and builds a budget-free 15-player Gameweek shortlist with captain and vice-captain recommendations, using official FPL data.",
+                "description": "Free AI Scout Team predictions and fantasy football stats for Fantasy Premier League managers. OpenFPL uses machine learning to predict expected points (xPts) for every Premier League player and build a budget-free 15-player Gameweek shortlist with captain and vice-captain recommendations, using official FPL data.",
                 "url": "https://openfpl.kassem.dev/",
                 "image": "https://openfpl.kassem.dev/assets/openfpl-predictive-lion-frameless-2026-512.png",
                 "applicationCategory": "SportsApplication",
@@ -57,12 +57,15 @@
                 "isAccessibleForFree": true,
                 "offers": { "@type": "Offer", "price": "0", "priceCurrency": "GBP" },
                 "featureList": [
-                    "Expected points (xPts) predictions for every Premier League player",
-                    "Captain and vice-captain picks for the upcoming Gameweek",
+                    "AI Scout Team predictions: expected points (xPts) for every Premier League player",
+                    "AI captain and vice-captain picks for the upcoming Gameweek",
                     "Differential picks under 10% ownership",
-                    "Premier League fixtures with official Fixture Difficulty Rating (FDR)",
+                    "Premier League fixtures for the next six Gameweeks with official Fixture Difficulty Rating (FDR)",
                     "FPL deadline countdown and Gameweek planner",
-                    "Team rating out of 100 for any public FPL team ID"
+                    "AI team rating out of 100 for any public FPL team ID",
+                    "One-tap lineup optimizer for the starting XI, captain and bench order",
+                    "Suggested transfers that fit the manager's bank at current prices",
+                    "Live FPL points during matches"
                 ],
                 "author": { "@type": "Person", "@id": "https://kassem.dev/#person", "name": "Islam Kassem", "url": "https://kassem.dev/" },
                 "creator": { "@type": "Person", "@id": "https://kassem.dev/#person", "name": "Islam Kassem", "url": "https://kassem.dev/" },
@@ -84,10 +87,18 @@
                 "mainEntity": [
                     {
                         "@type": "Question",
-                        "name": "How does OpenFPL predict FPL points?",
+                        "name": "What is OpenFPL?",
                         "acceptedAnswer": {
                             "@type": "Answer",
-                            "text": "An ensemble of four models — Ridge, XGBoost, CatBoost and an MLP — reads each player's recent form, minutes, ownership, price and fixture context from the official FPL API, then projects expected points for the upcoming Gameweek. The squad selector enforces the official position and per-club limits: two goalkeepers, five defenders, five midfielders, three forwards, and a maximum of three players per Premier League club."
+                            "text": "OpenFPL is a free AI Scout Team for managers of Fantasy Premier League, the Premier League's official free-to-play game. Its machine learning models read official FPL data and predict how many points each player will score in the Gameweek. You get AI Scout Team predictions, fantasy football stats, and help planning your squad, captain and lineup. The code is open source on GitHub."
+                        }
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "How does OpenFPL's AI predict FPL points?",
+                        "acceptedAnswer": {
+                            "@type": "Answer",
+                            "text": "OpenFPL's AI is an ensemble of four machine learning models — Ridge, XGBoost, CatBoost and an MLP. It reads each player's recent form, minutes, availability, ownership, price and fixture context from the official FPL API, then projects expected points for the upcoming Gameweek. The AI squad follows the official rules: two goalkeepers, five defenders, five midfielders, three forwards, and a maximum of three players per Premier League club."
                         }
                     },
                     {
@@ -103,7 +114,7 @@
                         "name": "Who should I captain this Gameweek?",
                         "acceptedAnswer": {
                             "@type": "Answer",
-                            "text": "The armband goes to the highest projected starter in the scout squad, shown on the Captain card with the vice-captain marked VC on the pitch. Captain points are doubled, so the pick is the single biggest swing in your Gameweek — always confirm the player is fit and starting before the deadline."
+                            "text": "The AI gives the armband to the highest projected starter in its squad, shown on the AI captain card with the vice-captain marked VC on the pitch. Captain points are doubled, so the pick is the single biggest swing in your Gameweek — always confirm the player is fit and starting before the deadline."
                         }
                     },
                     {
@@ -111,31 +122,31 @@
                         "name": "What is a differential in FPL?",
                         "acceptedAnswer": {
                             "@type": "Answer",
-                            "text": "A differential is a player owned by less than 10% of managers (TSB). Differentials gain rank when they return and cost you little when they blank, because most of the field does not own them. OpenFPL counts the differentials inside the recommended squad each Gameweek."
+                            "text": "A differential is a player owned by less than 10% of managers (TSB). Differentials gain rank when they return and cost you little when they blank, because most of the field does not own them. OpenFPL counts the differentials inside the AI squad each Gameweek."
                         }
                     },
                     {
                         "@type": "Question",
-                        "name": "Does OpenFPL account for injuries and flagged players?",
+                        "name": "Does the AI account for injuries and flagged players?",
                         "acceptedAnswer": {
                             "@type": "Answer",
-                            "text": "Yes. Availability comes straight from official FPL, so injured, suspended and doubtful players carry their flag and are filtered out of selection. The model can only rank what has already been published, so check late team news and press conferences before the deadline."
+                            "text": "Yes. Availability comes straight from official FPL, so injured, suspended and doubtful players carry their flag and are filtered out of selection. The AI can only rank what has already been published, so check late team news and press conferences before the deadline."
                         }
                     },
                     {
                         "@type": "Question",
-                        "name": "Does OpenFPL consider my budget, transfers and chips?",
+                        "name": "Does the AI consider my budget, transfers and chips?",
                         "acceptedAnswer": {
                             "@type": "Answer",
-                            "text": "No. Squad selection is deliberately budget-free: prices and team value are shown for context but do not affect projections or picks. Transfers, hits, and chips such as Wildcard, Bench Boost, Triple Captain and Free Hit are your call — use the projections to inform them."
+                            "text": "The AI squad is deliberately budget-free, so it shows the strongest 15 for the Gameweek whatever they cost. For your own team, Rate Your Team suggests transfers that fit your bank at current prices. Hits and chips such as Wildcard, Bench Boost, Triple Captain and Free Hit are your call — use the AI projections to inform them."
                         }
                     },
                     {
                         "@type": "Question",
-                        "name": "How is my FPL team rated out of 100?",
+                        "name": "How does the AI rate my FPL team out of 100?",
                         "acceptedAnswer": {
                             "@type": "Answer",
-                            "text": "Enter your public FPL team ID and OpenFPL reads your latest published picks, projects them for the selected Gameweek, and scores them against the AI benchmark squad. The rating combines your starting XI, your captaincy call and the availability of your players."
+                            "text": "Enter your public FPL team ID and the AI reads your latest published picks, projects them for the selected Gameweek, and scores them against its own benchmark squad. The rating combines your starting XI, your captaincy call and the availability of your players. Before the deadline, it can also optimize your lineup and suggest transfers."
                         }
                     }
                 ]
@@ -168,7 +179,7 @@
                 </a>
 
                 <div class="topbar-actions">
-                    <a href="/static/report/index.html" title="How the FPL prediction model works">Report</a>
+                    <a href="/static/report/index.html" title="How the AI prediction model works">Report</a>
                     <a href="/redoc" title="OpenFPL FPL API reference">API docs</a>
                     <a href="/api" title="OpenFPL FPL API route catalog">API kit</a>
                     <span class="season-chip">
@@ -180,21 +191,22 @@
 
             <div class="hero-grid">
                 <div class="hero-copy">
-                    <p class="eyebrow">AI Fantasy Premier League scout</p>
+                    <p class="eyebrow">AI Scout Team predictions</p>
                     <h1>READ THE GAME.<span>Win the Gameweek.</span></h1>
                     <p class="hero-description">
-                        OpenFPL Scout AI Team uses machine learning and live FPL data to predict player points, then
-                        optimises a complete 15-man squad with captain and vice-captain for the next Gameweek.
+                        Meet your free AI Scout Team for Fantasy Premier League. Its machine learning models
+                        turn live FPL data into points predictions for every player, then pick a complete 15-man
+                        squad with captain and vice-captain for the next Gameweek.
                     </p>
                     <div class="hero-ctas">
                         <a class="hero-cta" href="#squad" data-squad-mode-link="scout">See the AI picks <span aria-hidden="true">↓</span></a>
                         <a class="hero-cta secondary" href="#squad" data-squad-mode-link="rating">Rate my team</a>
                     </div>
-                    <div class="hero-proof" aria-label="How the FPL scout works">
+                    <div class="hero-proof" aria-label="How the AI Scout Team works">
                         <span><i aria-hidden="true"></i> Form &amp; minutes</span>
                         <span>Official FPL data</span>
-                        <span>xPts per player</span>
-                        <span>Squad &amp; armband</span>
+                        <span>AI xPts per player</span>
+                        <span>AI squad &amp; armband</span>
                     </div>
                 </div>
 
@@ -276,13 +288,13 @@
                     your squad and captain.</p>
             </aside>
 
-            <section class="stats-section" aria-label="FPL player predictions">
+            <section class="stats-section" aria-label="AI Scout Team predictions">
                 <div class="section-heading">
                     <div>
                         <span class="section-index">02</span>
                         <div>
-                            <h2>FPL player predictions</h2>
-                            <small>Expected points (xPts) from form, minutes, FDR and live official FPL data</small>
+                            <h2>AI Scout Team predictions</h2>
+                            <small>Expected points (xPts) for every player, from form, minutes, FDR and live official FPL data</small>
                         </div>
                     </div>
                     <span class="live-label"><i></i> <span id="signal-state">Computing</span></span>
@@ -293,12 +305,16 @@
                         <div class="stat-topline"><span class="stat-icon">xPts</span><small>01</small></div>
                         <div class="stat-value" id="total-points" aria-label="Projected Gameweek points: best starting XI plus captain">—</div>
                         <div class="stat-label">Projected Gameweek points · best XI + captain</div>
+                        <div class="stat-live" id="live-total" hidden>
+                            <span class="live-dot" aria-hidden="true"></span>Live
+                            <strong id="live-total-points">0</strong> pts so far
+                        </div>
                     </article>
                     <article class="stat-card">
                         <div class="stat-topline"><span class="stat-icon crown-icon">C</span><small
                                 id="captain-points">— xPts</small></div>
                         <div class="stat-value stat-name" id="captain-name">—</div>
-                        <div class="stat-label">Captain (armband)</div>
+                        <div class="stat-label">AI captain (armband)</div>
                     </article>
                     <article class="stat-card">
                         <div class="stat-topline"><span class="stat-icon">£</span><small>15 players</small></div>
@@ -327,7 +343,7 @@
                     <div>
                         <span class="section-index">03</span>
                         <div>
-                            <h2>AI squad selection</h2>
+                            <h2>AI Scout Team squad</h2>
                             <small id="squad-subtitle">15 picks, captain and vice-captain for the selected
                                 Gameweek</small>
                         </div>
@@ -346,8 +362,7 @@
                 <div class="squad-mode-picker" role="group" aria-label="Choose squad analysis mode">
                     <button class="squad-mode-button active" type="button" data-squad-mode="scout" aria-pressed="true">
                         <span class="mode-number">01</span>
-                        <span><strong>AI Scout Team</strong><small>The 15 recommended FPL picks, plus the
-                                armband</small></span>
+                        <span><strong>AI Scout Team</strong><small>The AI's 15 predicted picks, plus the armband</small></span>
                         <span class="mode-arrow" aria-hidden="true">→</span>
                     </button>
                     <button class="squad-mode-button" type="button" data-squad-mode="rating" aria-pressed="false">
@@ -374,7 +389,7 @@
                     </form>
                     <p class="team-rating-note" id="team-rating-note">
                         OpenFPL reads only public, post-deadline picks. For an upcoming Gameweek, your latest
-                        published squad is scored against that Gameweek's xPts forecast.
+                        published squad is scored against that Gameweek's AI forecast.
                     </p>
                     <div class="team-rating-error" id="team-rating-error" role="alert" hidden></div>
 
@@ -396,6 +411,11 @@
                                 <span><small>AI benchmark</small><strong id="rating-benchmark">—</strong></span>
                                 <span><small>Projected gap</small><strong id="rating-gap">—</strong></span>
                             </div>
+                            <div class="rating-live" id="rating-live" hidden>
+                                <span class="live-dot" aria-hidden="true"></span>
+                                <span>Live <strong id="rating-live-points">0</strong> pts</span>
+                                <small id="rating-live-note" hidden></small>
+                            </div>
                         </div>
                         <div class="rating-insights">
                             <article>
@@ -409,10 +429,14 @@
                         </div>
                         <div class="rating-transfers-area">
                             <div class="transfers-toggle-row">
+                                <button class="transfers-toggle" id="lineup-toggle" type="button"
+                                    aria-expanded="false" aria-controls="lineup-note" disabled>Optimize my lineup</button>
                                 <button class="transfers-toggle" id="transfers-toggle" type="button"
                                     aria-expanded="false" aria-controls="rating-transfers" disabled>Show suggested transfers</button>
+                                <small class="transfers-toggle-note" id="lineup-toggle-note"></small>
                                 <small class="transfers-toggle-note" id="transfers-toggle-note"></small>
                             </div>
+                        <div class="lineup-note" id="lineup-note" hidden></div>
                         <div class="rating-transfers" id="rating-transfers" hidden>
                             <div class="rating-transfers-head">
                                 <span class="insight-label transfer">Suggested transfers</span>
@@ -435,7 +459,7 @@
                         <div class="pitch" id="pitch" role="region" aria-label="Squad formation display">
                             <div class="loading" role="status" aria-live="polite">
                                 <span class="loading-ball" aria-hidden="true"></span>
-                                Projecting the Gameweek…
+                                The AI Scout Team is predicting the Gameweek…
                             </div>
                         </div>
                     </div>
@@ -443,7 +467,7 @@
                     <div class="squad-view" id="table-view" hidden>
                         <div class="table-shell">
                             <table class="squad-table">
-                                <caption class="sr-only">FPL scout squad with official player price, ownership and
+                                <caption class="sr-only">AI squad with official player price, ownership and
                                     availability</caption>
                                 <thead>
                                     <tr>
@@ -469,13 +493,34 @@
                         <span class="section-index">04</span>
                         <div>
                             <h2>Premier League fixtures &amp; FDR</h2>
-                            <small>Kick-off, home or away, and official Fixture Difficulty Rating at a glance</small>
+                            <small>Kick-off, home or away, and official Fixture Difficulty Rating at a glance · tap a match for its FPL highlights</small>
                         </div>
                     </div>
-                    <span class="fixture-source">OFFICIAL / FIXTURES</span>
+                    <div class="view-switcher" role="group" aria-label="Fixtures view">
+                        <button class="fixture-view-button active" type="button" data-fixture-view="rail"
+                            aria-pressed="true">This Gameweek</button>
+                        <button class="fixture-view-button" type="button" data-fixture-view="grid"
+                            aria-pressed="false">Next 6 GWs</button>
+                    </div>
                 </div>
                 <div class="fixture-rail" id="fixture-rail" tabindex="0" role="region" aria-label="Premier League fixtures, scrolls sideways">
                     <div class="rail-loading">Loading Premier League fixtures…</div>
+                </div>
+                <div class="fixture-grid" id="fixture-grid" hidden>
+                    <div class="fixture-grid-tools">
+                        <p class="fixture-grid-note">Each club's opponents, home (H) or away (A), coloured by its
+                            official FDR. Easiest run ranks by average FDR; a blank Gameweek counts as 5.</p>
+                        <div class="view-switcher" role="group" aria-label="Sort clubs">
+                            <button class="fixture-sort-button active" type="button" data-fixture-sort="easiest"
+                                aria-pressed="true">Easiest run</button>
+                            <button class="fixture-sort-button" type="button" data-fixture-sort="club"
+                                aria-pressed="false">Club A–Z</button>
+                        </div>
+                    </div>
+                    <div class="fixture-grid-shell" id="fixture-grid-shell" tabindex="0" role="region"
+                        aria-label="Fixture difficulty by club and Gameweek, scrolls sideways">
+                        <div class="rail-loading">Loading the next six Gameweeks…</div>
+                    </div>
                 </div>
             </section>
 
@@ -484,7 +529,7 @@
                     <div>
                         <span class="section-index">05</span>
                         <div>
-                            <h2>How the FPL model works</h2>
+                            <h2>How the AI Scout Team works</h2>
                             <small>Data, validation, measured accuracy, and known limits</small>
                         </div>
                     </div>
@@ -495,7 +540,7 @@
                         <h3>The technical report</h3>
                         <p>
                             OpenFPL was measured on a full Premier League season held out of training —
-                            29,747 player-gameweeks. The report documents the four-model ensemble, how it
+                            29,747 player-gameweeks. The report documents the four-model AI ensemble, how it
                             was validated, exactly how accurate its expected points proved to be, and where
                             it is known to be weak.
                         </p>
@@ -537,7 +582,7 @@
                     <div class="report-oss-copy">
                         <h3>Fork it, test it, make it better</h3>
                         <p>
-                            OpenFPL is open source. The models, the training pipeline, the backtests behind
+                            OpenFPL is open source. The AI models, the training pipeline, the backtests behind
                             every figure in the report, and this app are all in the repository — fork it to
                             run your own experiments, open an issue if a number looks wrong, or send a pull
                             request. Contributions of any size are welcome.
@@ -567,13 +612,24 @@
 
                 <div class="faq-grid">
                     <details class="faq-item">
-                        <summary>How does OpenFPL predict FPL points?</summary>
+                        <summary>What is OpenFPL?</summary>
                         <p>
-                            An ensemble of four models — Ridge, XGBoost, CatBoost and an MLP — reads each player's
-                            recent form, minutes, availability, ownership, price and fixture context from the
-                            official FPL API, then projects expected points for the upcoming Gameweek. The squad
-                            selector applies the official rules: two goalkeepers, five defenders, five midfielders,
-                            three forwards, and a maximum of three players per Premier League club.
+                            OpenFPL is a free AI Scout Team for managers of Fantasy Premier League, the Premier
+                            League's official free-to-play game. Its machine learning models read official FPL
+                            data and predict how many points each player will score in the Gameweek. You get AI
+                            Scout Team predictions, fantasy football stats, and help planning your squad,
+                            captain and lineup. The code is open source on GitHub.
+                        </p>
+                    </details>
+                    <details class="faq-item">
+                        <summary>How does OpenFPL's AI predict FPL points?</summary>
+                        <p>
+                            OpenFPL's AI is an ensemble of four machine learning models — Ridge, XGBoost,
+                            CatBoost and an MLP. It reads each player's recent form, minutes, availability,
+                            ownership, price and fixture context from the official FPL API, then projects
+                            expected points for the upcoming Gameweek. The AI squad follows the official rules:
+                            two goalkeepers, five defenders, five midfielders, three forwards, and a maximum of
+                            three players per Premier League club.
                         </p>
                     </details>
                     <details class="faq-item">
@@ -588,46 +644,47 @@
                     <details class="faq-item">
                         <summary>Who should I captain this Gameweek?</summary>
                         <p>
-                            The armband goes to the highest projected starter in the scout squad, shown on the
-                            Captain card with the vice-captain marked VC on the pitch. Captain points are doubled,
-                            so the pick is the single biggest swing in your Gameweek — always confirm the player is
-                            fit and starting before the deadline.
+                            The AI gives the armband to the highest projected starter in its squad, shown on the
+                            AI captain card with the vice-captain marked VC on the pitch. Captain points are
+                            doubled, so the pick is the single biggest swing in your Gameweek — always confirm
+                            the player is fit and starting before the deadline.
                         </p>
                     </details>
                     <details class="faq-item">
                         <summary>What is a differential in FPL?</summary>
                         <p>
-                            A differential is a player owned by less than 10% of managers (TSB). Differentials gain
-                            rank when they return and cost you little when they blank, because most of the field
-                            does not own them. OpenFPL counts the differentials inside the recommended squad each
+                            A differential is a player owned by less than 10% of managers (TSB). Differentials
+                            gain rank when they return and cost you little when they blank, because most of the
+                            field does not own them. OpenFPL counts the differentials inside the AI squad each
                             Gameweek.
                         </p>
                     </details>
                     <details class="faq-item">
-                        <summary>Does OpenFPL account for injuries and flagged players?</summary>
+                        <summary>Does the AI account for injuries and flagged players?</summary>
                         <p>
-                            Yes. Availability comes straight from official FPL, so injured, suspended and doubtful
-                            players carry their flag and are filtered out of selection. The model can only rank what
-                            has already been published, so check late team news and press conferences before the
-                            deadline.
+                            Yes. Availability comes straight from official FPL, so injured, suspended and
+                            doubtful players carry their flag and are filtered out of selection. The AI can only
+                            rank what has already been published, so check late team news and press conferences
+                            before the deadline.
                         </p>
                     </details>
                     <details class="faq-item">
-                        <summary>Does OpenFPL consider my budget, transfers and chips?</summary>
+                        <summary>Does the AI consider my budget, transfers and chips?</summary>
                         <p>
-                            No. Squad selection is deliberately budget-free: prices and team value are shown for
-                            context but do not affect projections or picks. Transfers, hits, and chips such as
-                            Wildcard, Bench Boost, Triple Captain and Free Hit are your call — use the projections
-                            to inform them.
+                            The AI squad is deliberately budget-free, so it shows the strongest 15 for the
+                            Gameweek whatever they cost. For your own team, Rate Your Team suggests transfers
+                            that fit your bank at current prices. Hits and chips such as Wildcard, Bench Boost,
+                            Triple Captain and Free Hit are your call — use the AI projections to inform them.
                         </p>
                     </details>
                     <details class="faq-item">
-                        <summary>How is my FPL team rated out of 100?</summary>
+                        <summary>How does the AI rate my FPL team out of 100?</summary>
                         <p>
-                            Enter your public FPL team ID and OpenFPL reads your latest published picks, projects
-                            them for the selected Gameweek, and scores them against the AI benchmark squad. The
+                            Enter your public FPL team ID and the AI reads your latest published picks, projects
+                            them for the selected Gameweek, and scores them against its own benchmark squad. The
                             rating combines your starting XI, your captaincy call and the availability of your
-                            players.
+                            players. Before the deadline, it can also optimize your lineup and suggest
+                            transfers.
                         </p>
                     </details>
                 </div>
@@ -636,6 +693,8 @@
 
         <footer class="credits">
             <span id="credits">OpenFPL Scout AI Team · Official FPL data</span>
+            <span class="credits-sep" aria-hidden="true">//</span>
+            <span>Free AI Scout Team predictions</span>
             <span class="credits-sep" aria-hidden="true">//</span>
             <a class="credits-author" href="https://kassem.dev/" target="_blank" rel="author noopener">Built by Islam Kassem</a>
             <nav class="credits-social" aria-label="OpenFPL Scout AI Team on social media">
@@ -668,6 +727,11 @@
         <div class="dialog-score">
             <strong id="dialog-points">0.00</strong>
             <span>Expected<br>points</span>
+            <span class="dialog-live" id="dialog-live" hidden>
+                <span class="live-dot" aria-hidden="true"></span>
+                <strong id="dialog-live-points">0</strong>
+                <span>Live<br>points</span>
+            </span>
         </div>
         <dl class="dialog-details">
             <div>
@@ -698,6 +762,32 @@
         <div class="dialog-news" id="dialog-news" hidden></div>
         <p class="dialog-source">Player, club, price, ownership and availability from the official FPL API.</p>
     </dialog>
+    <dialog class="player-dialog fixture-dialog" id="fixture-dialog" aria-labelledby="fixture-dialog-title">
+        <button class="dialog-close" id="fixture-dialog-close" type="button" aria-label="Close match summary">×</button>
+        <span class="dialog-kicker" id="fixture-dialog-kicker">Match summary</span>
+        <h2 id="fixture-dialog-title">Fixture</h2>
+        <p class="dialog-team" id="fixture-dialog-meta">Kick-off</p>
+        <div class="fixture-highlights" id="fixture-highlights" aria-live="polite"></div>
+        <p class="dialog-source">Goals, assists, cards, saves and bonus from the official FPL API.</p>
+    </dialog>
+
+    <!-- The Christmas look. Inert until script.js finds the Premier League's
+         festive fixtures under way, and taken away once they finish. -->
+    <template id="festive-template" data-styles="/static/festive.css">
+        <div class="festive-stripe" aria-hidden="true"></div>
+        <button class="festive-close" type="button">Hide snow</button>
+        <div class="festive-snow" aria-hidden="true"></div>
+        <svg class="festive-hat" viewBox="0 0 76 58" aria-hidden="true" focusable="false">
+            <path d="M12 44C14 22 28 7 44 7c12 0 21 8 24 22-7-5-12-5-15-2 5 5 8 11 9 17z" fill="#e11d3f"/>
+            <path d="M44 7c12 0 21 8 24 22-7-5-12-5-15-2-1-8-4-15-9-20z" fill="#a80f2c"/>
+            <rect x="5" y="40" width="63" height="14" rx="7" fill="#fff"/>
+            <circle cx="68" cy="31" r="7" fill="#fff"/>
+        </svg>
+        <div class="festive-pitch" aria-hidden="true">
+            <div class="festive-stripe"></div>
+            <div class="festive-snow"></div>
+        </div>
+    </template>
 
     <script src="/static/script.js"></script>
 </body>

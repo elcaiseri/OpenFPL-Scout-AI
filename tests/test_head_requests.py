@@ -37,7 +37,14 @@ def request(method, path):
     }
     messages = []
 
+    sent = False
+
     async def receive():
+        """The empty request body, then a client that stays connected."""
+        nonlocal sent
+        if sent:
+            await asyncio.Event().wait()
+        sent = True
         return {"type": "http.request", "body": b"", "more_body": False}
 
     async def send(message):

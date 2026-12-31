@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Mapping, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Sequence, Tuple
 
 
 POSITION_CODES = {
@@ -61,6 +61,7 @@ def _starting_players(players: Sequence[Mapping[str, Any]]) -> List[Mapping[str,
 
 def _best_benchmark_lineup(
     players: Sequence[Mapping[str, Any]],
+    key: Callable[[Mapping[str, Any]], float] = _expected_points,
 ) -> Tuple[List[Mapping[str, Any]], float]:
     grouped: Dict[int, List[Mapping[str, Any]]] = {1: [], 2: [], 3: [], 4: []}
     for player in players:
@@ -68,7 +69,7 @@ def _best_benchmark_lineup(
         if position in grouped:
             grouped[position].append(player)
     for group in grouped.values():
-        group.sort(key=_expected_points, reverse=True)
+        group.sort(key=key, reverse=True)
 
     best_lineup: List[Mapping[str, Any]] = []
     best_total = -1.0
@@ -85,7 +86,7 @@ def _best_benchmark_lineup(
                 for position, count in counts.items()
                 for player in grouped[position][:count]
             ]
-            total = sum(_expected_points(player) for player in lineup)
+            total = sum(key(player) for player in lineup)
             if total > best_total:
                 best_lineup = lineup
                 best_total = total

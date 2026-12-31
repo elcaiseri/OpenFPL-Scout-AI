@@ -55,9 +55,10 @@ CATEGORICAL_FEATURES = [
     "was_home",
 ]
 
-# These values are averaged over the five matches before the match being
-# predicted. Missing season-specific statistics remain NaN and are imputed in
-# each CV fold, preventing information from the validation season leaking in.
+# These values are averaged over the last few matches before the one being
+# predicted (inference.history_window in config/config.yaml). Missing
+# season-specific statistics remain NaN and are imputed in each CV fold,
+# preventing information from the validation season leaking in.
 HISTORY_FEATURES = [
     "now_cost",
     "selected_by_percent",
