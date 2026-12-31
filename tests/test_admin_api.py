@@ -844,6 +844,22 @@ class WorkingTeamApiTests(OptimizerApiTests):
         )
         self.assertEqual(status, 409, data)
 
+    def test_a_review_without_actual_scores_is_an_upstream_error(self):
+        import requests
+
+        original = self.fpl.get
+
+        def get(url, timeout):
+            if "/event/2/live/" in url:
+                raise requests.Timeout("event live timed out")
+            return original(url, timeout)
+
+        with patch.object(self.fpl, "get", side_effect=get):
+            status, _, body = request("GET", "/api/admin/managers/77/review?gameweek=2")
+        # Not a review scored as if every player got zero points.
+        self.assertEqual(status, 502, body)
+        self.assertNotIn("captain", body)
+
     def test_review_scores_the_captain_bench_and_transfers(self):
         status, _, review = request("GET", "/api/admin/managers/77/review?gameweek=2")
         self.assertEqual(status, 200, review)

@@ -1795,7 +1795,10 @@ def _review(entry_id: int, gameweek: Optional[int]) -> Dict[str, Any]:
     events = {int(event.get("id") or 0): event for event in client.bootstrap().get("events", [])}
     event = events.get(resolved, {})
     finished = bool(event.get("finished"))
-    actuals = _live_actuals(scout, resolved)
+    # The review is scored from these, so unlike the optional overlays
+    # elsewhere an upstream failure fails the request (502 through _run)
+    # instead of scoring every player as zero.
+    actuals = insights.actual_points(client.event_live(resolved))
     forecast = None
     forecast_note = None
     try:
