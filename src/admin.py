@@ -1760,8 +1760,8 @@ def _outlook(entry_id: int, request: OutlookRequest) -> Dict[str, Any]:
                 players, [row["id"] for row in squad], [gameweek],
                 locked_ids=locked, banned_ids=banned,
             )
-            solution = optimizer.solve_squad(
-                pool, [gameweek], budget=plan_context["budget"],
+            solution, _ = optimizer.solve_free_hit(
+                pool, gameweek, budget=plan_context["budget"],
                 current_ids=[row["id"] for row in squad], bench_tiebreak=False,
                 locked_ids=locked, banned_ids=banned,
             )

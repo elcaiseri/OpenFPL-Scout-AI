@@ -3692,7 +3692,7 @@ const optimizerView = {
     MODES: {
         transfers: { label: "Transfers", detail: "Use your free transfers (hits cost 4 points each)" },
         wildcard: { label: "Wildcard", detail: "Best squad for the next 5 gameweeks within your budget" },
-        freehit: { label: "Free Hit", detail: "Best squad for this gameweek only; your squad returns afterwards" },
+        freehit: { label: "Free Hit", detail: "Best starting XI for this gameweek only: new players start and your own players fill the bench. Your squad returns afterwards" },
     },
     mode: "transfers",
 

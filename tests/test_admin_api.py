@@ -882,6 +882,11 @@ class WorkingTeamApiTests(OptimizerApiTests):
             self.assertGreater(week["3xc"], 0)
             self.assertIsNotNone(week["freehit"])
             self.assertGreaterEqual(week["freehit"], 0)
+        status, _, planned = request(
+            "POST", "/api/admin/optimize", body={"entry_id": 77, "gameweek": 3, "mode": "freehit"}
+        )
+        self.assertEqual(status, 200, planned)
+        self.assertEqual(weeks[0]["freehit_total"], planned["plans"][0]["projected_total"])
         self.assertIn(data["chips"]["best"]["bboost"], (3, 4))
         rows = data["ticker"]["rows"]
         self.assertEqual(len(rows), 15)

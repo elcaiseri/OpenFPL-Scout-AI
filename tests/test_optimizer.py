@@ -234,14 +234,14 @@ class SolverTests(unittest.TestCase):
         # below rolling the transfer and is never the best.
         free = optimizer.solve_squad(pool, (11,), **kwargs)
         self.assertNotIn(17, free["lineups"][0]["starting_ids"])
-        starts = optimizer.solve_squad(pool, (11,), new_players_start=True, **kwargs)
+        starts = optimizer.solve_squad(pool, (11,), max_new_benched=0, **kwargs)
         self.assertIn(17, starts["lineups"][0]["starting_ids"])
         self.assertAlmostEqual(starts["objective"], free["objective"] - 0.1)
         result = optimizer.plan(pool, (11,), mode="transfers", current_ids=current, bank=0.5,
                                 free_transfers=1, max_transfers=1)
         self.assertEqual(result["plans"][result["best_index"]]["transfers"], 0)
         # A locked player is the manager's own call, so he may be benched.
-        locked = optimizer.solve_squad(pool, (11,), new_players_start=True, locked_ids=[17], **kwargs)
+        locked = optimizer.solve_squad(pool, (11,), max_new_benched=0, locked_ids=[17], **kwargs)
         self.assertNotIn(17, locked["lineups"][0]["starting_ids"])
         self.assertAlmostEqual(locked["objective"], free["objective"])
 
@@ -351,6 +351,31 @@ class PlanTests(unittest.TestCase):
                     self.assertLessEqual(new, set(plan["lineups"][0]["starting_ids"]), (seed, bank, plan["transfers"]))
                     for move in plan["moves"]:
                         self.assertTrue(move["in"]["starting"])
+
+    def test_a_free_hit_buys_only_players_who_start(self):
+        for seed in range(12):
+            pool = random_pool(seed, counts={1: 4, 2: 10, 3: 10, 4: 6})
+            current = cheap_squad(pool)
+            for bank in (0.5, 3.0, 15.0):
+                result = optimizer.plan(pool, (11,), mode="freehit", current_ids=current, bank=bank)
+                plan = result["plans"][0]
+                new = set(plan["squad_ids"]) - set(current)
+                self.assertLessEqual(new, set(plan["lineups"][0]["starting_ids"]), (seed, bank))
+                self.assertGreaterEqual(plan["projected_total"], result["baseline"]["projected_total"])
+                self.assertTrue(result["new_players_start"])
+
+    def test_a_free_hit_benches_as_few_new_players_as_the_bans_allow(self):
+        pool = random_pool(0, counts={1: 4, 2: 10, 3: 10, 4: 6})
+        current = cheap_squad(pool)
+        keepers = pool.loc[pool["id"].isin(current) & (pool["element_type"] == 1), "id"].tolist()
+        result = optimizer.plan(
+            pool, (11,), mode="freehit", current_ids=current, bank=15.0, banned_ids=keepers
+        )
+        plan = result["plans"][0]
+        benched = [player for player in plan["squad"] if player["new"] and not player["starting"]]
+        # Both keepers must be replaced and only one of them can start.
+        self.assertEqual([player["position"] for player in benched], ["GK"])
+        self.assertFalse(result["new_players_start"])
 
     def test_a_transfer_that_only_helps_the_bench_is_not_the_best_plan(self):
         pool, current = bench_upgrade_pool()
