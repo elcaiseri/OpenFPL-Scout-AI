@@ -11,7 +11,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from threading import RLock
+from threading import Lock, RLock
 from typing import Any, Callable, Deque, Dict, FrozenSet, List, Mapping, Optional, Set, Tuple
 
 import joblib
@@ -334,6 +334,10 @@ class FPLScout:
         # checked against, so the check reruns only when that data changes.
         self._availability_checked: Dict[int, Tuple[_LiveForecast, Any]] = {}
         self._forecast_lock = RLock()
+        # Held while a run checks it is still current and archives (or
+        # freezes) its forecast, so a run superseded by an invalidation never
+        # replaces what a newer run archived.
+        self._archive_lock = Lock()
         self.clip_min = inference_config.get("clip_min", 0.0)
         self.clip_max = inference_config.get("clip_max")
         cold_start_config = inference_config.get("cold_start", {})
@@ -815,6 +819,7 @@ class FPLScout:
         gameweek: Optional[int] = None,
         availability: Optional[pd.DataFrame] = None,
         settings: Optional[RunSettings] = None,
+        generation: Optional[Tuple[int, int]] = None,
     ) -> pd.DataFrame:
         """Generate predictions from an already loaded FPL history frame.
 
@@ -869,7 +874,8 @@ class FPLScout:
                 origin="prediction",
                 approximate=False,
                 feature_coverage=coverage,
-            )
+            ),
+            generation=generation,
         )
 
         output_columns = self._output_columns("fixture_count", "availability_factor")
@@ -915,8 +921,13 @@ class FPLScout:
             ],
         }
 
-    def _remember_inputs(self, inputs: ModelInputs) -> None:
+    def _remember_inputs(
+        self, inputs: ModelInputs, generation: Optional[Tuple[int, int]] = None
+    ) -> None:
+        """Keep a run's inputs, unless an invalidation superseded the run."""
         with self._forecast_lock:
+            if not self._is_current(inputs.gameweek, generation):
+                return
             self._model_inputs[inputs.gameweek] = inputs
             self._model_inputs.move_to_end(inputs.gameweek)
             while len(self._model_inputs) > self.model_inputs_capacity:
@@ -1263,7 +1274,7 @@ class FPLScout:
             return pending.result()
         started = time.perf_counter()
         try:
-            predictions = self._predict_live(gameweek, settings)
+            predictions = self._predict_live(gameweek, settings, generation)
         except BaseException as error:
             with self._forecast_lock:
                 self._release_pending(gameweek, pending)
@@ -1348,6 +1359,13 @@ class FPLScout:
 
     def _generation(self, gameweek: int) -> Tuple[int, int]:
         return (self._forecast_generation, self._gameweek_generations.get(gameweek, 0))
+
+    def _is_current(self, gameweek: int, generation: Optional[Tuple[int, int]]) -> bool:
+        """Whether a run from ``generation`` is still current (None: always)."""
+        if generation is None:
+            return True
+        with self._forecast_lock:
+            return generation == self._generation(gameweek)
 
     # ------------------------------------------------------------------
     # Owner dashboard: decision log, runtime control and sandbox.
@@ -1702,9 +1720,17 @@ class FPLScout:
         return result
 
     def _predict_live(
-        self, gameweek: int, settings: Optional[RunSettings] = None
+        self,
+        gameweek: int,
+        settings: Optional[RunSettings] = None,
+        generation: Optional[Tuple[int, int]] = None,
     ) -> pd.DataFrame:
-        """Predict a gameweek from current official history, then archive it."""
+        """Predict a gameweek from current official history, then archive it.
+
+        A run from an invalidation ``generation`` that is no longer current
+        is returned but not archived, frozen or recorded, so it never replaces
+        the forecast a newer run (with the current settings) archived.
+        """
         settings = settings or self.run_settings()
         resolved_gameweek = gameweek
         logger.info("Loading official FPL history for gameweek %d", resolved_gameweek)
@@ -1745,8 +1771,8 @@ class FPLScout:
             gameweek=resolved_gameweek,
             availability=self._official_availability(),
             settings=settings,
+            generation=generation,
         )
-        self.last_data_enrichment = dict(enrichment)
         result.attrs["frozen"] = False
         result.attrs["inference"]["data_enrichment"] = enrichment
         result.attrs["source"] = (
@@ -1754,25 +1780,37 @@ class FPLScout:
             if enrichment.get("status") == "applied"
             else "official-fpl"
         )
-        archive_result = self.data_archive.capture_inference(
-            official_client=self.official_client,
-            prediction_gameweek=resolved_gameweek,
-            official_history=official_history,
-            enriched_history=history,
-            predictions=result,
-            source=str(result.attrs["source"]),
-            enrichment=enrichment,
-            model_versions=self._model_versions(settings),
-        )
-        result.attrs["archive"] = archive_result
-        # A closed gameweek that was never frozen is frozen now, so every
-        # later recall returns this same forecast.
-        frozen = self.data_archive.freeze_after_deadline(
-            self.official_client,
-            resolved_gameweek,
-            result,
-            validate=self.select_optimal_team,
-        )
+        with self._archive_lock:
+            # Checked and archived under one lock: an invalidation either
+            # comes first (this run is skipped) or after this archive, and
+            # then the newer run it starts archives later, over this one.
+            if not self._is_current(resolved_gameweek, generation):
+                logger.info(
+                    "Not archiving the GW%d forecast: settings changed while it ran",
+                    resolved_gameweek,
+                )
+                result.attrs["archive"] = {"status": "superseded"}
+                return result
+            self.last_data_enrichment = dict(enrichment)
+            archive_result = self.data_archive.capture_inference(
+                official_client=self.official_client,
+                prediction_gameweek=resolved_gameweek,
+                official_history=official_history,
+                enriched_history=history,
+                predictions=result,
+                source=str(result.attrs["source"]),
+                enrichment=enrichment,
+                model_versions=self._model_versions(settings),
+            )
+            result.attrs["archive"] = archive_result
+            # A closed gameweek that was never frozen is frozen now, so every
+            # later recall returns this same forecast.
+            frozen = self.data_archive.freeze_after_deadline(
+                self.official_client,
+                resolved_gameweek,
+                result,
+                validate=self.select_optimal_team,
+            )
         return result if frozen is None else frozen
 
     def _fpl_data_season_problem(self) -> Optional[Dict[str, str]]:

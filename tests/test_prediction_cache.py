@@ -457,12 +457,13 @@ class SettingsChangeTests(CacheTestCase):
         original = self.scout._predict_live
         calls = []
 
-        def predict(gameweek, settings=None):
+        def predict(gameweek, settings=None, generation=None):
             calls.append(settings)
             if len(calls) == 1:
                 started.set()
                 release.wait(10)
-            return original(gameweek, settings)
+            extra = {} if generation is None else {"generation": generation}
+            return original(gameweek, settings, **extra)
 
         patcher = patch.object(self.scout, "_predict_live", side_effect=predict)
         patcher.start()
@@ -489,6 +490,7 @@ class SettingsChangeTests(CacheTestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(dict(calls[1].weights), {"model": 2.0})
         self.assertEqual(dict(calls[0].weights), {})
+        inputs = self.scout._model_inputs[3]
         release.set()
         first.join(10)
         self.assertIn("value", first_result)
@@ -496,22 +498,40 @@ class SettingsChangeTests(CacheTestCase):
         cached = self.scout._live_forecasts[3].predictions
         self.assertEqual(cached.attrs["inference"]["weights"], {"model": 2.0})
         self.assertEqual(first_result["value"].attrs["inference"]["weights"], {"model": 1.0})
+        # ...and so do the archive (what is served after the deadline) and
+        # the model inputs the dashboard explains with.
+        self.assertEqual(first_result["value"].attrs["archive"], {"status": "superseded"})
+        self.assertEqual(self.archived_models()["model"]["weight_override"], 2.0)
+        self.assertIs(self.scout._model_inputs[3], inputs)
 
-    def test_the_archive_records_the_settings_the_run_used(self):
+    def archived_models(self):
+        import json
+
+        metadata_path = (
+            self.scout.data_archive.season_root(self.scout.official_client) / "metadata" / "gw_03.json"
+        )
+        return json.loads(metadata_path.read_text())["models"]
+
+    def test_a_superseded_run_is_not_archived_and_the_next_run_is(self):
         started, release, _ = self.blocking_first_run()
-        first, _ = self.start(lambda: self.scout.get_official_predictions(3, collect_results=False))
+        first, first_result = self.start(lambda: self.scout.get_official_predictions(3, collect_results=False))
         self.assertTrue(started.wait(10))
         self.scout.set_model_override("model", weight=2.0)
         release.set()
         first.join(10)
+        # The run began with the old weight, so it is neither cached nor
+        # archived: it never replaces what a current run archives.
+        self.assertEqual(first_result["value"].attrs["archive"], {"status": "superseded"})
+        self.assertNotIn(3, self.scout._live_forecasts)
+        self.assertNotIn(3, self.scout._model_inputs)
         metadata_path = (
             self.scout.data_archive.season_root(self.scout.official_client) / "metadata" / "gw_03.json"
         )
-        import json
-
-        models = json.loads(metadata_path.read_text())["models"]
-        self.assertNotIn("weight_override", models["model"])
-        self.assertNotIn(3, self.scout._live_forecasts)
+        self.assertFalse(metadata_path.exists())
+        # The next request predicts with the current settings and archives them.
+        self.scout.get_official_predictions(3, collect_results=False)
+        self.assertEqual(self.archived_models()["model"]["weight_override"], 2.0)
+        self.assertIn(3, self.scout._model_inputs)
 
     def test_toggling_enrichment_stops_restoring_the_earlier_forecast(self):
         self.web()
