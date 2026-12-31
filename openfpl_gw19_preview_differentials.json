@@ -1,0 +1,104 @@
+{
+ "gameweek": 19,
+ "source": "preview",
+ "captured_at": "2026-12-31T13:36:53.288012+00:00",
+ "max_owned": 10.0,
+ "picks": [
+  {
+   "id": 350,
+   "element_type": 1,
+   "web_name": "A.Becker",
+   "team_name": "Liverpool",
+   "opponent_team_name": "Coventry",
+   "was_home": true,
+   "gameweek": 19,
+   "expected_points": 3.6139491508,
+   "fixture_count": 1,
+   "owned": 5.0
+  },
+  {
+   "id": 226,
+   "element_type": 1,
+   "web_name": "Pickford",
+   "team_name": "Everton",
+   "opponent_team_name": "Leeds",
+   "was_home": false,
+   "gameweek": 19,
+   "expected_points": 3.5856884317,
+   "fixture_count": 1,
+   "owned": 7.2
+  },
+  {
+   "id": 87,
+   "element_type": 2,
+   "web_name": "Ajer",
+   "team_name": "Brentford",
+   "opponent_team_name": "Crystal Palace",
+   "was_home": true,
+   "gameweek": 19,
+   "expected_points": 4.0143695951,
+   "fixture_count": 1,
+   "owned": 8.6
+  },
+  {
+   "id": 566,
+   "element_type": 2,
+   "web_name": "Silva",
+   "team_name": "Bournemouth",
+   "opponent_team_name": "Aston Villa",
+   "was_home": true,
+   "gameweek": 19,
+   "expected_points": 4.0088320169,
+   "fixture_count": 1,
+   "owned": 8.0
+  },
+  {
+   "id": 236,
+   "element_type": 3,
+   "web_name": "Dewsbury-Hall",
+   "team_name": "Everton",
+   "opponent_team_name": "Leeds",
+   "was_home": false,
+   "gameweek": 19,
+   "expected_points": 4.0889054156,
+   "fixture_count": 1,
+   "owned": 5.2
+  },
+  {
+   "id": 557,
+   "element_type": 3,
+   "web_name": "Tzolis",
+   "team_name": "Arsenal",
+   "opponent_team_name": "Ipswich",
+   "was_home": true,
+   "gameweek": 19,
+   "expected_points": 3.9415732507,
+   "fixture_count": 1,
+   "owned": 4.2
+  },
+  {
+   "id": 26,
+   "element_type": 4,
+   "web_name": "Havertz",
+   "team_name": "Arsenal",
+   "opponent_team_name": "Ipswich",
+   "was_home": true,
+   "gameweek": 19,
+   "expected_points": 4.4796723135,
+   "fixture_count": 1,
+   "owned": 9.1
+  },
+  {
+   "id": 167,
+   "element_type": 4,
+   "web_name": "Delap",
+   "team_name": "Nottingham Forest",
+   "opponent_team_name": "Fulham",
+   "was_home": true,
+   "gameweek": 19,
+   "expected_points": 3.5562555039,
+   "fixture_count": 1,
+   "owned": 2.6
+  }
+ ]
+}

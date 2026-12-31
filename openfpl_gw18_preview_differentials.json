@@ -1,0 +1,104 @@
+{
+ "gameweek": 18,
+ "source": "preview",
+ "captured_at": "2026-12-28T18:22:08.160130+00:00",
+ "max_owned": 10.0,
+ "picks": [
+  {
+   "id": 384,
+   "element_type": 1,
+   "web_name": "Donnarumma",
+   "team_name": "Manchester City",
+   "opponent_team_name": "Everton",
+   "was_home": false,
+   "gameweek": 18,
+   "expected_points": 3.4093033739,
+   "fixture_count": 1,
+   "owned": 6.0
+  },
+  {
+   "id": 412,
+   "element_type": 1,
+   "web_name": "Lammens",
+   "team_name": "Manchester United",
+   "opponent_team_name": "Sunderland",
+   "was_home": true,
+   "gameweek": 18,
+   "expected_points": 3.2760230378,
+   "fixture_count": 1,
+   "owned": 5.9
+  },
+  {
+   "id": 362,
+   "element_type": 2,
+   "web_name": "Jacquet",
+   "team_name": "Liverpool",
+   "opponent_team_name": "Aston Villa",
+   "was_home": false,
+   "gameweek": 18,
+   "expected_points": 3.9547079196,
+   "fixture_count": 1,
+   "owned": 9.4
+  },
+  {
+   "id": 566,
+   "element_type": 2,
+   "web_name": "Silva",
+   "team_name": "Bournemouth",
+   "opponent_team_name": "Crystal Palace",
+   "was_home": false,
+   "gameweek": 18,
+   "expected_points": 3.7101476346,
+   "fixture_count": 1,
+   "owned": 7.8
+  },
+  {
+   "id": 400,
+   "element_type": 3,
+   "web_name": "Doku",
+   "team_name": "Manchester City",
+   "opponent_team_name": "Everton",
+   "was_home": false,
+   "gameweek": 18,
+   "expected_points": 3.8459916976,
+   "fixture_count": 1,
+   "owned": 3.1
+  },
+  {
+   "id": 156,
+   "element_type": 3,
+   "web_name": "Neto",
+   "team_name": "Chelsea",
+   "opponent_team_name": "Ipswich",
+   "was_home": false,
+   "gameweek": 18,
+   "expected_points": 3.8423794635,
+   "fixture_count": 1,
+   "owned": 5.9
+  },
+  {
+   "id": 26,
+   "element_type": 4,
+   "web_name": "Havertz",
+   "team_name": "Arsenal",
+   "opponent_team_name": "Fulham",
+   "was_home": false,
+   "gameweek": 18,
+   "expected_points": 3.5568134078,
+   "fixture_count": 1,
+   "owned": 8.0
+  },
+  {
+   "id": 138,
+   "element_type": 4,
+   "web_name": "Kostoulas",
+   "team_name": "Brighton",
+   "opponent_team_name": "Tottenham",
+   "was_home": false,
+   "gameweek": 18,
+   "expected_points": 3.1570384697,
+   "fixture_count": 1,
+   "owned": 5.3
+  }
+ ]
+}

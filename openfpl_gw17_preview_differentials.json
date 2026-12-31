@@ -1,0 +1,104 @@
+{
+ "gameweek": 17,
+ "source": "preview",
+ "captured_at": "2026-12-25T15:07:10.022650+00:00",
+ "max_owned": 10.0,
+ "picks": [
+  {
+   "id": 350,
+   "element_type": 1,
+   "web_name": "A.Becker",
+   "team_name": "Liverpool",
+   "opponent_team_name": "Hull",
+   "was_home": false,
+   "gameweek": 17,
+   "expected_points": 3.4193961005,
+   "fixture_count": 1,
+   "owned": 4.9
+  },
+  {
+   "id": 384,
+   "element_type": 1,
+   "web_name": "Donnarumma",
+   "team_name": "Manchester City",
+   "opponent_team_name": "Newcastle United",
+   "was_home": false,
+   "gameweek": 17,
+   "expected_points": 3.3463202573,
+   "fixture_count": 1,
+   "owned": 6.2
+  },
+  {
+   "id": 230,
+   "element_type": 2,
+   "web_name": "Branthwaite",
+   "team_name": "Everton",
+   "opponent_team_name": "Sunderland",
+   "was_home": true,
+   "gameweek": 17,
+   "expected_points": 3.8687022951,
+   "fixture_count": 1,
+   "owned": 2.5
+  },
+  {
+   "id": 566,
+   "element_type": 2,
+   "web_name": "Silva",
+   "team_name": "Bournemouth",
+   "opponent_team_name": "Tottenham",
+   "was_home": false,
+   "gameweek": 17,
+   "expected_points": 3.745164199,
+   "fixture_count": 1,
+   "owned": 7.6
+  },
+  {
+   "id": 236,
+   "element_type": 3,
+   "web_name": "Dewsbury-Hall",
+   "team_name": "Everton",
+   "opponent_team_name": "Sunderland",
+   "was_home": true,
+   "gameweek": 17,
+   "expected_points": 4.2323170703,
+   "fixture_count": 1,
+   "owned": 6.6
+  },
+  {
+   "id": 45,
+   "element_type": 3,
+   "web_name": "McGinn",
+   "team_name": "Aston Villa",
+   "opponent_team_name": "Leeds",
+   "was_home": true,
+   "gameweek": 17,
+   "expected_points": 3.9741341165,
+   "fixture_count": 1,
+   "owned": 3.2
+  },
+  {
+   "id": 26,
+   "element_type": 4,
+   "web_name": "Havertz",
+   "team_name": "Arsenal",
+   "opponent_team_name": "Crystal Palace",
+   "was_home": false,
+   "gameweek": 17,
+   "expected_points": 3.3217679119,
+   "fixture_count": 1,
+   "owned": 7.2
+  },
+  {
+   "id": 526,
+   "element_type": 4,
+   "web_name": "Solanke",
+   "team_name": "Tottenham",
+   "opponent_team_name": "Bournemouth",
+   "was_home": true,
+   "gameweek": 17,
+   "expected_points": 3.1004431587,
+   "fixture_count": 1,
+   "owned": 1.0
+  }
+ ]
+}
