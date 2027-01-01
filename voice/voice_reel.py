@@ -364,7 +364,7 @@ def cmd_build(a):
     sheet.save(out / "voice_check.png")
     save(tmp / "v.wav", voice); save(tmp / "b.wav", beat(cuts, end, total))
     ff("-i", tmp / "v.wav", "-af", "highpass=f=80,equalizer=f=190:t=q:w=1:g=1.5,equalizer=f=3200:t=q:w=1:g=2,acompressor=threshold=-22dB:ratio=3.5:attack=5:release=90:makeup=3,aecho=0.9:0.9:17|29:0.05|0.03,loudnorm=I=-14:TP=-1.5:LRA=5,aresample=44100", tmp / "voice.wav")
-    ff("-i", tmp / "voice.wav", "-i", tmp / "b.wav", "-filter_complex", "[0:a]asplit[v][k];[1:a]highpass=f=35,volume=-2dB[m];[m][k]sidechaincompress=threshold=0.05:ratio=1.45:attack=8:release=180[d];[v][d]amix=inputs=2:normalize=0,volume=0.8dB,alimiter=limit=0.84:level=false,aformat=channel_layouts=stereo[o]", "-map", "[o]", "-ar", "44100", tmp / "mix.wav")
+    ff("-i", tmp / "voice.wav", "-i", tmp / "b.wav", "-filter_complex", f"[0:a]asplit[v][k];[1:a]highpass=f=35,volume={a.music}dB[m];[m][k]sidechaincompress=threshold=0.05:ratio=1.45:attack=8:release=180[d];[v][d]amix=inputs=2:normalize=0,volume=0.8dB,alimiter=limit=0.84:level=false,aformat=channel_layouts=stereo[o]", "-map", "[o]", "-ar", "44100", tmp / "mix.wav")
     final, work = out / f"{stem}_reel.mp4", tmp / "reel.mp4"
     p = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{R.W}x{R.H}", "-r", str(R.FPS), "-i", "-", "-i", str(tmp / "mix.wav"), "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-profile:v", "high", "-c:a", "aac", "-b:a", "192k", "-t", str(total), "-movflags", "+faststart", str(work)], stdin=subprocess.PIPE)
     for i in range(int(round(total * R.FPS))):
@@ -390,5 +390,6 @@ for name, fn in (("script", cmd_script), ("build", cmd_build)):
         s.add_argument("--chunks", required=True, help="folder holding the saved tool results")
         s.add_argument("--sha", required=True, help="bundle sha256 printed by tts.py")
         s.add_argument("--out", required=True)
+        s.add_argument("--music", type=float, default=-18, help="level of the beat in dB (-2 was the original, lower is quieter)")
 args = ap.parse_args()
 args.fn(args)
